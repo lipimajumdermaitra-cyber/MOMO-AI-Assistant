@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Momo AI Assistant</string>
+    <string name="accessibility_service_description">Allows Momo to read UI text and perform user-approved, labelled actions. The service can capture an on-demand screenshot only when you press Analyze screen.</string>
+</resources>
