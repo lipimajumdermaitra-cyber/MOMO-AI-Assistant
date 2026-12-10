@@ -22,6 +22,10 @@ import android.view.View
 import android.widget.Toast
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewTreeLifecycleOwner
 import com.momo.assistant.MainActivity
 import com.momo.assistant.ai.GeminiClient
 import com.momo.assistant.contacts.ContactDirectory
@@ -35,7 +39,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-class AssistantOverlayService : Service() {
+class AssistantOverlayService : Service(), LifecycleOwner {
+    private val lifecycleRegistry = LifecycleRegistry(this)
+
+    override val lifecycle: Lifecycle
+        get() = lifecycleRegistry
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var windowManager: WindowManager
     private var overlayView: ComposeView? = null
@@ -50,6 +58,7 @@ class AssistantOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         createNotificationChannel()
         startAssistantForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -82,7 +91,12 @@ class AssistantOverlayService : Service() {
         createSpeechRecognizer()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (lifecycle.currentState == Lifecycle.State.CREATED) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        }
+        return START_NOT_STICKY
+    }
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun startAssistantForeground() {
@@ -124,6 +138,7 @@ class AssistantOverlayService : Service() {
             y = 0
         }
         val view = ComposeView(this).apply {
+            ViewTreeLifecycleOwner.set(this, this@AssistantOverlayService)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 MomoOverlayContent(
@@ -619,6 +634,7 @@ class AssistantOverlayService : Service() {
         OverlayUiState.wakePhraseEnabled = false
         wakePhraseEnabled = false
         scope.cancel()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
