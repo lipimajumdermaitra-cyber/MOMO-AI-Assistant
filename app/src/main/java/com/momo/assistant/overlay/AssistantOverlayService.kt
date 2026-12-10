@@ -22,10 +22,6 @@ import android.view.View
 import android.widget.Toast
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.setViewTreeLifecycleOwner
 import com.momo.assistant.MainActivity
 import com.momo.assistant.ai.GeminiClient
 import com.momo.assistant.contacts.ContactDirectory
@@ -39,14 +35,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-class AssistantOverlayService : Service(), LifecycleOwner {
-    private val lifecycleRegistry = LifecycleRegistry(this)
-
-    override val lifecycle: Lifecycle
-        get() = lifecycleRegistry
+class AssistantOverlayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var windowManager: WindowManager
     private var overlayView: ComposeView? = null
+    private var overlayOwner: OverlayLifecycleOwner? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
@@ -58,7 +51,6 @@ class AssistantOverlayService : Service(), LifecycleOwner {
 
     override fun onCreate() {
         super.onCreate()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         createNotificationChannel()
         startAssistantForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -92,9 +84,7 @@ class AssistantOverlayService : Service(), LifecycleOwner {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (lifecycle.currentState == Lifecycle.State.CREATED) {
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        }
+        // Overlay is created once in onCreate(); repeated start requests must not create a second one.
         return START_NOT_STICKY
     }
     override fun onBind(intent: Intent?): IBinder? = null
@@ -124,22 +114,29 @@ class AssistantOverlayService : Service(), LifecycleOwner {
             stopSelf()
             return
         }
-        val density = resources.displayMetrics.density
-        val overlayWidthDp = (resources.displayMetrics.widthPixels / density - 20f).coerceIn(260f, 340f)
+        val metrics = resources.displayMetrics
+        val density = metrics.density
+        val overlayWidthDp = (metrics.widthPixels / density - 20f).coerceIn(260f, 340f)
+        val widthPx = (overlayWidthDp * density).toInt()
         val params = WindowManager.LayoutParams(
-            (overlayWidthDp * density).toInt(),
+            widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            x = (8 * density).toInt()
-            y = 0
+            // TOP|START so x/y are plain pixel offsets from the top-left corner and drag can be clamped.
+            gravity = Gravity.TOP or Gravity.START
+            x = (metrics.widthPixels - widthPx - (8 * density).toInt()).coerceAtLeast(0)
+            y = (metrics.heightPixels * 0.25f).toInt()
         }
+
+        val owner = OverlayLifecycleOwner()
         val view = ComposeView(this).apply {
-            setViewTreeLifecycleOwner(this@AssistantOverlayService)
+            // 1) Owners first (fixes ViewTreeLifecycleOwner / SavedStateRegistryOwner / ViewModelStoreOwner crashes).
+            owner.installOn(this)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            // 2) Then content.
             setContent {
                 MomoOverlayContent(
                     onSend = ::handleInput,
@@ -154,32 +151,38 @@ class AssistantOverlayService : Service(), LifecycleOwner {
                 )
             }
         }
-        runCatching { windowManager.addView(view, params) }
-            .onSuccess {
-                overlayView = view
-                layoutParams = params
-            }
-            .onFailure {
-                Toast.makeText(this, "Momo overlay start hoyni: ${it.message}", Toast.LENGTH_LONG).show()
-                stopSelf()
-            }
+        // 3) Lifecycle must be STARTED/RESUMED before the view attaches so Compose's recomposer runs.
+        owner.start()
+        try {
+            windowManager.addView(view, params)
+            overlayView = view
+            overlayOwner = owner
+            layoutParams = params
+        } catch (error: Exception) {
+            owner.destroy()
+            Toast.makeText(this, "Momo overlay start hoyni: ${error.message}", Toast.LENGTH_LONG).show()
+            stopSelf()
+        }
     }
 
     private fun moveOverlay(dx: Float, dy: Float) {
         val params = layoutParams ?: return
         val view = overlayView ?: return
-        params.x = (params.x - dx.toInt()).coerceAtLeast(0)
-        params.y = (params.y + dy.toInt()).coerceAtLeast(0)
+        val metrics = resources.displayMetrics
+        val maxX = (metrics.widthPixels - view.width).coerceAtLeast(0)
+        val maxY = (metrics.heightPixels - view.height).coerceAtLeast(0)
+        params.x = (params.x + dx.toInt()).coerceIn(0, maxX)
+        params.y = (params.y + dy.toInt()).coerceIn(0, maxY)
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
-    private fun createSpeechRecognizer() {
+    private fun createSpeechRecognizer(forceDefault: Boolean = false) {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             OverlayUiState.message = "Ei phone-e speech recognition service available nei. Keyboard diye likhte paro."
             return
         }
         val recognizerInstance = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            if (!forceDefault && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
             } else {
                 // Fallback: device's default recognizer; it may process audio remotely.
@@ -201,6 +204,13 @@ class AssistantOverlayService : Service(), LifecycleOwner {
                 override fun onEndOfSpeech() { /* Recognition result/error callback updates the listening state. */ }
                 override fun onError(error: Int) {
                     OverlayUiState.listening = false
+                    if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                        error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                        error == SpeechRecognizer.ERROR_CLIENT
+                    ) {
+                        // On-device model may lack Bengali: rebuild with the system default recognizer once.
+                        rebuildSpeechRecognizer()
+                    }
                     if (wakePhraseEnabled) {
                         if (awaitingWakeCommand) {
                             awaitingWakeCommand = false
@@ -231,6 +241,16 @@ class AssistantOverlayService : Service(), LifecycleOwner {
                 override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
                 override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
             })
+        }
+    }
+
+    private fun rebuildSpeechRecognizer() {
+        // Never destroy a recognizer from inside its own callback: defer to the next main-loop turn.
+        android.os.Handler(mainLooper).post {
+            if (overlayView == null) return@post // service already torn down
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+            createSpeechRecognizer(forceDefault = true)
         }
     }
 
@@ -501,7 +521,8 @@ class AssistantOverlayService : Service(), LifecycleOwner {
             return
         }
         val currentScreenText = AutomationAccessibilityService.instance?.readVisibleText().orEmpty()
-        if (currentScreenText.hashCode() != plan.screenFingerprint) {
+        // Only compare when the plan was actually built with screen context (fingerprint 0 == empty text).
+        if (plan.screenFingerprint != 0 && currentScreenText.hashCode() != plan.screenFingerprint) {
             OverlayUiState.pendingPlan = null
             pendingUserRequest = null
             OverlayUiState.message = "Review-er por screen change hoyeche. Wrong person/button-e action na hoy tai plan cancel korlam. Notun kore request dao."
@@ -624,17 +645,28 @@ class AssistantOverlayService : Service(), LifecycleOwner {
     }
 
     override fun onDestroy() {
+        // 1) stop producers of callbacks
+        wakePhraseEnabled = false
+        listeningForWakePhrase = false
+        awaitingWakeCommand = false
+        scope.cancel()
+        runCatching { speechRecognizer?.cancel() }
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
-        textToSpeech?.stop()
-        textToSpeech?.shutdown()
-        overlayView?.let { runCatching { windowManager.removeView(it) } }
+        runCatching { textToSpeech?.stop() }
+        runCatching { textToSpeech?.shutdown() }
+        textToSpeech = null
+        // 2) remove the window, THEN end the lifecycle (Compose disposes on detach)
+        overlayView?.let { runCatching { windowManager.removeViewImmediate(it) } }
         overlayView = null
+        layoutParams = null
+        overlayOwner?.destroy()
+        overlayOwner = null
+        // 3) reset shared UI state so a restart begins clean
         OverlayUiState.listening = false
+        OverlayUiState.busy = false
+        OverlayUiState.pendingPlan = null
         OverlayUiState.wakePhraseEnabled = false
-        wakePhraseEnabled = false
-        scope.cancel()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -17,9 +18,11 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
       - name: Install Android 36 SDK
         run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+      - name: Accept SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest
       - name: Build debug APK

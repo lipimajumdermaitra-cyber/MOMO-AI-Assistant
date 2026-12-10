@@ -175,3 +175,11 @@ Opening a music search is supported; guaranteed background playback is not. A vi
 ## Verification status
 
 The source was updated and statically inspected in this environment. This container does not have an Android SDK/`android.jar`, so a full Android APK build, emulator run, and app-by-app device QA could not be completed here. Build and run the included tests in Android Studio before using the assistant for real actions. Real Instagram QA must be performed on your phone with your logged-in account; the assistant deliberately stops rather than guessing when the UI state cannot be verified.
+
+## v1.5.1 stability fixes (overlay crash)
+- **Fixed crash on Start:** `ViewTreeLifecycleOwner` / `ViewTreeSavedStateRegistryOwner` / `ViewTreeViewModelStoreOwner` were never set on the overlay `ComposeView`. New `OverlayLifecycleOwner` provides all three, in the correct order (attach/restore -> CREATED -> STARTED/RESUMED -> addView) and tears down after the window is removed.
+- Overlay drag now clamps to the screen (previously it could not be dragged above the vertical centre).
+- Confirm no longer auto-cancels plans that were created without screen context.
+- On-device speech API check corrected to API 33; recognizer falls back to the system default if Bengali is unsupported.
+- Safer `onDestroy` order; shared UI state is reset on stop.
+- Build: `kotlinOptions` replaced by `compilerOptions` (Kotlin 2.2 compatible); `.bak*` files git-ignored.
