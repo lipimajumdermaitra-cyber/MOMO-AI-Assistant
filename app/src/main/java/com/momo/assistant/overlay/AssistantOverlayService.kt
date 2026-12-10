@@ -25,7 +25,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
 import com.momo.assistant.MainActivity
 import com.momo.assistant.ai.GeminiClient
 import com.momo.assistant.contacts.ContactDirectory
@@ -138,7 +138,7 @@ class AssistantOverlayService : Service(), LifecycleOwner {
             y = 0
         }
         val view = ComposeView(this).apply {
-            ViewTreeLifecycleOwner.set(this, this@AssistantOverlayService)
+            setViewTreeLifecycleOwner(this@AssistantOverlayService)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 MomoOverlayContent(
