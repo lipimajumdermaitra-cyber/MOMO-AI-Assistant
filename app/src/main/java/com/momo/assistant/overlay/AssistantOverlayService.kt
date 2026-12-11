@@ -116,7 +116,7 @@ class AssistantOverlayService : Service() {
         }
         val metrics = resources.displayMetrics
         val density = metrics.density
-        val overlayWidthDp = (metrics.widthPixels / density - 20f).coerceIn(260f, 340f)
+        val overlayWidthDp = 112f
         val widthPx = (overlayWidthDp * density).toInt()
         val params = WindowManager.LayoutParams(
             widthPx,
