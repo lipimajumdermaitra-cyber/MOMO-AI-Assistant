@@ -207,16 +207,44 @@ class AutomationAccessibilityService : AccessibilityService() {
         return null
     }
 
-    /** Typing is allowed only into the currently focused editable field. */
+    /**
+     * Typing is allowed into the currently focused editable field, or into the single
+     * unique visible enabled editable field on screen (focused first via ACTION_FOCUS).
+     */
     fun enterText(text: String): Boolean {
         if (text.length > 2000) return false
         val root = foregroundAppRoot() ?: return false
-        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        if (!focused.isEditable || !focused.isEnabled || !focused.isVisibleToUser) return false
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?.takeIf { it.isEditable && it.isEnabled && it.isVisibleToUser }
+        val target = focused ?: run {
+            val editables = mutableListOf<AccessibilityNodeInfo>()
+            collectEditableNodes(root, editables, 0)
+            val unique = editables.singleOrNull()
+            if (unique != null) {
+                unique.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                unique.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+            unique
+        } ?: return false
+        if (!target.isEditable || !target.isEnabled || !target.isVisibleToUser) return false
         val arguments = android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+    }
+
+    private fun collectEditableNodes(
+        node: AccessibilityNodeInfo?,
+        output: MutableList<AccessibilityNodeInfo>,
+        depth: Int
+    ) {
+        if (node == null || depth > 22 || output.size > 4) return
+        if (node.isVisibleToUser && node.isEnabled && node.isEditable) {
+            output += node
+        }
+        for (index in 0 until node.childCount) {
+            collectEditableNodes(node.getChild(index), output, depth + 1)
+        }
     }
 
     fun scroll(direction: String): Boolean {

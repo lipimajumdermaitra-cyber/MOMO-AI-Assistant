@@ -287,7 +287,7 @@ class AssistantOverlayService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             // TOP|START so x/y are plain pixel offsets from the top-left corner and drag can be clamped.
@@ -361,9 +361,25 @@ class AssistantOverlayService : Service() {
         AssistantSettings.saveOverlayPositionRatio(this, xRatio, yRatio)
     }
 
+    private fun setOverlayFocusable(focusable: Boolean) {
+        val params = layoutParams ?: return
+        val view = overlayView ?: return
+        val newFlags = if (focusable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (params.flags != newFlags) {
+            params.flags = newFlags
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
+    }
+
     private fun togglePanel() {
         sfxPlayer?.play(MomoSfxPlayer.Cue.CLICK)
-        OverlayUiState.panelExpanded = !OverlayUiState.panelExpanded
+        val next = !OverlayUiState.panelExpanded
+        OverlayUiState.panelExpanded = next
+        setOverlayFocusable(next)
         clampCurrentOverlayIntoBounds()
     }
 
@@ -851,6 +867,7 @@ class AssistantOverlayService : Service() {
         val isInstagramWorkflow = Regex("insta(gram)?", RegexOption.IGNORE_CASE).containsMatchIn(originalRequest) &&
             Regex("follow|like|comment|share|shear|reel|ফলো|লাইক|কমেন্ট|শেয়ার|শেয়ার", RegexOption.IGNORE_CASE)
                 .containsMatchIn(originalRequest)
+        setOverlayFocusable(false)
         val result = if (isInstagramWorkflow && humanApproved) {
             ActionExecutor.executeInstagramAdaptive(
                 context = applicationContext,

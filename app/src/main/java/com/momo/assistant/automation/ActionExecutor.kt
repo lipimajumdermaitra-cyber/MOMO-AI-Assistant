@@ -141,8 +141,11 @@ object ActionExecutor {
                 tap (Follow/Like/Comment/Share/Send), include sensitive=true and exact verify_text. For
                 non-sensitive navigation taps (opening Search, Explore, or Reels tab), leave verify_text
                 empty or use alternatives like "Search with Meta AI|Ask Meta AI or Search|Search|Search and explore"
-                because modern Instagram labels the search bar "Search with Meta AI". Never invent a brittle
-                exact postcondition for navigation taps. For Follow/Like use tap_text_if_missing with already-set
+                because modern Instagram labels the search bar "Search with Meta AI".
+                IMPORTANT: On Instagram's Explore screen, "Search with Meta AI" at the top is a button,
+                NOT an active text box yet — you MUST tap it (tap_text_any) first to open the actual
+                editable search input before calling type_text.
+                Never invent a brittle exact postcondition for navigation taps. For Follow/Like use tap_text_if_missing with already-set
                 states, never toggle them off. Do not proceed to sensitive action until the exact target
                 profile handle requested by the user is visible on screen. Use wait_for_app for
                 com.instagram.android before any Instagram UI control. Use visible labels only.
