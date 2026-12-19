@@ -1,0 +1,36 @@
+{
+  "states": {
+    "IDLE": {
+      "bobAmplitudeDp": 3,
+      "bobDurationMs": 2200,
+      "ringAlpha": 0.0
+    },
+    "PRESSED": {
+      "scale": 0.92,
+      "durationMs": 100
+    },
+    "LISTENING": {
+      "pulseDurationMs": 950,
+      "color": "#75E3D9",
+      "waveformActive": true
+    },
+    "THINKING": {
+      "orbitDurationMs": 1400,
+      "color": "#8B6BFF"
+    },
+    "SPEAKING": {
+      "talkBounceMs": 260,
+      "waveformActive": true,
+      "color": "#4FA8FF"
+    },
+    "PAUSED": {
+      "alpha": 0.65
+    },
+    "ERROR": {
+      "color": "#FF7A7A",
+      "shakeMs": 320
+    }
+  },
+  "reducedMotionSupported": true,
+  "pauseWhenHidden": true
+}

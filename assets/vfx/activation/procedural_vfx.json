@@ -1,0 +1,30 @@
+{
+  "listening_ring": {
+    "type": "procedural_canvas",
+    "durationMs": 950,
+    "loop": true,
+    "color": "#75E3D9",
+    "gpuCost": "low"
+  },
+  "thinking_orbit": {
+    "type": "procedural_canvas",
+    "durationMs": 1400,
+    "loop": true,
+    "color": "#8B6BFF",
+    "gpuCost": "low"
+  },
+  "speaking_bars": {
+    "type": "procedural_canvas",
+    "durationMs": 420,
+    "loop": true,
+    "color": "#4FA8FF",
+    "gpuCost": "low"
+  },
+  "error_pulse": {
+    "type": "procedural_canvas",
+    "durationMs": 600,
+    "loop": false,
+    "color": "#FF7A7A",
+    "gpuCost": "low"
+  }
+}

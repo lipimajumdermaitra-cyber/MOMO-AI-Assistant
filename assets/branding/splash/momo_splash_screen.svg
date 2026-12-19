@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="1080" height="1920">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="46%" r="55%">
+      <stop offset="0%" stop-color="#1E4B68"/>
+      <stop offset="55%" stop-color="#0D1D31"/>
+      <stop offset="100%" stop-color="#08111F"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#75E3D9"/>
+      <stop offset="100%" stop-color="#8B6BFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#glow)"/>
+  <circle cx="540" cy="840" r="300" fill="none" stroke="url(#accent)" stroke-width="4" opacity="0.4"/>
+  <circle cx="540" cy="840" r="240" fill="none" stroke="#75E3D9" stroke-width="2" stroke-dasharray="18 14" opacity="0.35"/>
+  <path d="M540 660 C566 720, 668 756, 704 868 C730 946, 678 1034, 540 1044 C402 1034, 350 946, 376 868 C412 756, 514 720, 540 660 Z"
+        fill="#FFF3DE" stroke="#7B4318" stroke-width="14" stroke-linejoin="round"/>
+  <circle cx="472" cy="895" r="30" fill="#2A160B"/>
+  <circle cx="608" cy="895" r="30" fill="#2A160B"/>
+  <circle cx="462" cy="884" r="10" fill="#FFFFFF"/>
+  <circle cx="598" cy="884" r="10" fill="#FFFFFF"/>
+  <path d="M506 942 Q540 976 574 942" fill="none" stroke="#6E3012" stroke-width="12" stroke-linecap="round"/>
+  <text x="540" y="1210" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="88" fill="#FFFFFF" letter-spacing="6">MOMO AI</text>
+  <text x="540" y="1280" text-anchor="middle" font-family="sans-serif" font-weight="500" font-size="34" fill="#A8B8CD" letter-spacing="2">Your Intelligent AI Companion</text>
+</svg>

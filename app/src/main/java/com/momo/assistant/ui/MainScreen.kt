@@ -22,7 +22,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.momo.assistant.R
+import com.momo.assistant.data.AssistantSettings
+import com.momo.assistant.state.OverlaySize
+import com.momo.assistant.state.VoiceLanguage
 
 private val Ink = Color(0xFF08111F)
 private val Panel = Color(0xFF14243A)
@@ -56,12 +61,21 @@ fun MainScreen(
     permissionRevision: Int,
     contactsPermissionGranted: Boolean,
     syncedContactCount: Int,
+    settings: AssistantSettings.Snapshot = AssistantSettings.Snapshot(),
+    assistantRunning: Boolean = false,
     onSaveKey: (String) -> Unit,
     onClearKey: () -> Unit,
     onStartAssistant: () -> Unit,
+    onStopAssistant: () -> Unit = {},
     onOpenOverlaySettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
-    onSyncContacts: () -> Unit
+    onSyncContacts: () -> Unit,
+    onSelectOverlaySize: (OverlaySize) -> Unit = {},
+    onSelectVoiceLanguage: (VoiceLanguage) -> Unit = {},
+    onToggleTts: (Boolean) -> Unit = {},
+    onChangeTtsRate: (Float) -> Unit = {},
+    onToggleSfx: (Boolean) -> Unit = {},
+    onToggleReducedMotion: (Boolean) -> Unit = {}
 ) {
     val permissionRefreshKey = remember(permissionRevision) { permissionRevision }
     var apiKey by remember(initialApiKey) { mutableStateOf(initialApiKey) }
@@ -104,7 +118,7 @@ fun MainScreen(
                                 Text("A little companion. A smarter phone.", color = Color(0xFFD3E1EF), fontSize = 12.sp, lineHeight = 17.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     StatusPill("GEMINI 3.5 FLASH-LITE", Aqua)
-                                    StatusPill("v1.5.0", Color(0xFFFFD68A))
+                                    StatusPill("v1.5.1", Color(0xFFFFD68A))
                                 }
                             }
                             Image(
@@ -197,7 +211,82 @@ fun MainScreen(
                     }
                 }
 
-                SectionTitle("04", "Talk to Momo", "Start Momo while the phone is unlocked, then use the floating controls.")
+                SectionTitle("04", "Customize Momo", "Floating character size, voice language, audio, and motion preferences.")
+                Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Character size", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OverlaySize.entries.forEach { size ->
+                                val selected = settings.overlaySize == size
+                                Button(
+                                    onClick = { onSelectOverlaySize(size) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (selected) Color(0xFF19A397) else Color(0xFF1E334D),
+                                        contentColor = Color.White
+                                    )
+                                ) { Text(size.displayName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                            }
+                        }
+
+                        Text("Voice & speech language", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            VoiceLanguage.entries.chunked(2).forEach { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { lang ->
+                                        val selected = settings.voiceLanguage == lang
+                                        OutlinedButton(
+                                            onClick = { onSelectVoiceLanguage(lang) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                containerColor = if (selected) Color(0x3375E3D9) else Color.Transparent,
+                                                contentColor = if (selected) Aqua else Muted
+                                            )
+                                        ) { Text(lang.displayName, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Spoken replies (TTS)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Voice depends on installed Android TTS engine.", color = Muted, fontSize = 10.sp)
+                            }
+                            Switch(checked = settings.ttsEnabled, onCheckedChange = onToggleTts)
+                        }
+
+                        Column {
+                            Text("Speech rate: ${String.format(java.util.Locale.US, "%.2fx", settings.ttsRate)}", color = Muted, fontSize = 11.sp)
+                            Slider(
+                                value = settings.ttsRate,
+                                onValueChange = onChangeTtsRate,
+                                valueRange = 0.75f..1.35f,
+                                enabled = settings.ttsEnabled
+                            )
+                        }
+
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Interface sound effects", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Original gentle cues for voice & replies.", color = Muted, fontSize = 10.sp)
+                            }
+                            Switch(checked = settings.sfxEnabled, onCheckedChange = onToggleSfx)
+                        }
+
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Reduced motion", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Pause idle floating & glow animations.", color = Muted, fontSize = 10.sp)
+                            }
+                            Switch(checked = settings.reducedMotion, onCheckedChange = onToggleReducedMotion)
+                        }
+                    }
+                }
+
+                SectionTitle("05", "Talk to Momo", "Start Momo while the phone is unlocked, then tap the floating character.")
                 Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1B3049))) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("“Hello Momo” wake phrase", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -214,7 +303,15 @@ fun MainScreen(
                     modifier = Modifier.fillMaxWidth().height(58.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF19A397)),
                     shape = RoundedCornerShape(18.dp)
-                ) { Text("✦  START MOMO FLOATING", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp) }
+                ) { Text(if (assistantRunning) "✦  MOMO IS FLOATING" else "✦  START MOMO FLOATING", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp) }
+
+                if (assistantRunning) {
+                    OutlinedButton(
+                        onClick = onStopAssistant,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Stop floating assistant", color = Color(0xFFFFA5A5), fontWeight = FontWeight.SemiBold) }
+                }
 
                 Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF101E30))) {
                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {

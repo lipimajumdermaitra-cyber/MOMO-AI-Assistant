@@ -25,7 +25,8 @@
     <application
         android:allowBackup="false"
         android:label="Momo AI Assistant"
-        android:icon="@drawable/momo_happy"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.MomoAssistant"
         android:supportsRtl="true">
 

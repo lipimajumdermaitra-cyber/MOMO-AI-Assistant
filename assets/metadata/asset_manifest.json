@@ -1,0 +1,438 @@
+{
+  "app": "MOMO AI Assistant",
+  "package": "com.momo.assistant",
+  "versionName": "1.5.1",
+  "versionCode": 7,
+  "totalAssets": 45,
+  "assets": [
+    {
+      "path": "assets/sfx/effects/assistant_start.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.63,
+      "sizeBytes": 111176,
+      "usage": "assistant_start"
+    },
+    {
+      "path": "assets/sfx/effects/assistant_stop.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.48,
+      "sizeBytes": 84716,
+      "usage": "assistant_stop"
+    },
+    {
+      "path": "assets/sfx/effects/assistant_appear.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.43,
+      "sizeBytes": 75896,
+      "usage": "assistant_appear"
+    },
+    {
+      "path": "assets/sfx/effects/assistant_disappear.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.33,
+      "sizeBytes": 58252,
+      "usage": "assistant_disappear"
+    },
+    {
+      "path": "assets/sfx/voice/voice_listening.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.33,
+      "sizeBytes": 29148,
+      "usage": "voice_listening"
+    },
+    {
+      "path": "assets/sfx/voice/voice_stop.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.3,
+      "sizeBytes": 26504,
+      "usage": "voice_stop"
+    },
+    {
+      "path": "assets/sfx/voice/voice_recognized.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.29,
+      "sizeBytes": 25622,
+      "usage": "voice_recognized"
+    },
+    {
+      "path": "assets/sfx/voice/voice_error.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.41,
+      "sizeBytes": 36206,
+      "usage": "voice_error"
+    },
+    {
+      "path": "assets/sfx/effects/ai_thinking.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.67,
+      "sizeBytes": 118228,
+      "usage": "ai_thinking"
+    },
+    {
+      "path": "assets/sfx/effects/ai_response.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.38,
+      "sizeBytes": 67076,
+      "usage": "ai_response"
+    },
+    {
+      "path": "assets/sfx/notifications/notification.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.43,
+      "sizeBytes": 37968,
+      "usage": "notification"
+    },
+    {
+      "path": "assets/sfx/notifications/message_received.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.3,
+      "sizeBytes": 26504,
+      "usage": "message_received"
+    },
+    {
+      "path": "assets/sfx/notifications/message_sent.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.17,
+      "sizeBytes": 15036,
+      "usage": "message_sent"
+    },
+    {
+      "path": "assets/sfx/ui/success.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.51,
+      "sizeBytes": 45026,
+      "usage": "success"
+    },
+    {
+      "path": "assets/sfx/ui/error.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.44,
+      "sizeBytes": 38850,
+      "usage": "error"
+    },
+    {
+      "path": "assets/sfx/ui/button_click.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.065,
+      "sizeBytes": 5776,
+      "usage": "button_click"
+    },
+    {
+      "path": "assets/sfx/character/character_happy.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.46,
+      "sizeBytes": 40616,
+      "usage": "character_happy"
+    },
+    {
+      "path": "assets/sfx/character/character_surprised.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.33,
+      "sizeBytes": 29148,
+      "usage": "character_surprised"
+    },
+    {
+      "path": "assets/sfx/character/character_greeting.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.59,
+      "sizeBytes": 104120,
+      "usage": "character_greeting"
+    },
+    {
+      "path": "assets/sfx/character/character_goodbye.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.63,
+      "sizeBytes": 111176,
+      "usage": "character_goodbye"
+    },
+    {
+      "path": "assets/sfx/effects/hologram.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.56,
+      "sizeBytes": 98824,
+      "usage": "hologram"
+    },
+    {
+      "path": "assets/sfx/effects/energy_pulse.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.45,
+      "sizeBytes": 79420,
+      "usage": "energy_pulse"
+    },
+    {
+      "path": "assets/sfx/ui/ui_transition.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 2,
+      "durationSec": 0.16,
+      "sizeBytes": 28268,
+      "usage": "ui_transition"
+    },
+    {
+      "path": "assets/sfx/effects/loading.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.7,
+      "sizeBytes": 61782,
+      "usage": "loading"
+    },
+    {
+      "path": "assets/sfx/voice/wake_confirmation.wav",
+      "type": "sfx",
+      "format": "wav",
+      "sampleRateHz": 44100,
+      "channels": 1,
+      "durationSec": 0.41,
+      "sizeBytes": 36206,
+      "usage": "wake_confirmation"
+    },
+    {
+      "path": "assets/branding/logo/momo_logo_main.svg",
+      "type": "svg",
+      "format": "svg",
+      "sizeBytes": 1684,
+      "usage": "momo_logo_main"
+    },
+    {
+      "path": "assets/branding/logo/momo_logo_transparent.svg",
+      "type": "svg",
+      "format": "svg",
+      "sizeBytes": 909,
+      "usage": "momo_logo_transparent"
+    },
+    {
+      "path": "assets/branding/logo/momo_logo_monochrome.svg",
+      "type": "svg",
+      "format": "svg",
+      "sizeBytes": 397,
+      "usage": "momo_logo_monochrome"
+    },
+    {
+      "path": "assets/branding/splash/momo_splash_screen.svg",
+      "type": "svg",
+      "format": "svg",
+      "sizeBytes": 1666,
+      "usage": "momo_splash_screen"
+    },
+    {
+      "path": "assets/gfx/hud/ai_core_ring.svg",
+      "type": "svg",
+      "format": "svg",
+      "sizeBytes": 382,
+      "usage": "ai_core_ring"
+    },
+    {
+      "path": "assets/gfx/waveform/voice_waveform.svg",
+      "type": "svg",
+      "format": "svg",
+      "sizeBytes": 623,
+      "usage": "voice_waveform"
+    },
+    {
+      "path": "assets/gfx/interface/neural_grid.svg",
+      "type": "svg",
+      "format": "svg",
+      "sizeBytes": 700,
+      "usage": "neural_grid"
+    },
+    {
+      "path": "assets/emotions/happy/momo_happy.png",
+      "androidDrawable": "R.drawable.momo_happy",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 396,
+      "height": 408,
+      "transparent": true,
+      "sizeBytes": 144999
+    },
+    {
+      "path": "assets/emotions/happy/momo_cheering.png",
+      "androidDrawable": "R.drawable.momo_cheering",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 411,
+      "height": 422,
+      "transparent": true,
+      "sizeBytes": 142693
+    },
+    {
+      "path": "assets/emotions/happy/momo_laughing.png",
+      "androidDrawable": "R.drawable.momo_laughing",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 411,
+      "height": 410,
+      "transparent": true,
+      "sizeBytes": 143870
+    },
+    {
+      "path": "assets/emotions/happy/momo_love.png",
+      "androidDrawable": "R.drawable.momo_love",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 426,
+      "height": 418,
+      "transparent": true,
+      "sizeBytes": 160580
+    },
+    {
+      "path": "assets/emotions/angry/momo_angry.png",
+      "androidDrawable": "R.drawable.momo_angry",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 416,
+      "height": 413,
+      "transparent": true,
+      "sizeBytes": 151875
+    },
+    {
+      "path": "assets/emotions/sad/momo_crying.png",
+      "androidDrawable": "R.drawable.momo_crying",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 386,
+      "height": 409,
+      "transparent": true,
+      "sizeBytes": 155949
+    },
+    {
+      "path": "assets/emotions/thinking/momo_thinking.png",
+      "androidDrawable": "R.drawable.momo_thinking",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 394,
+      "height": 418,
+      "transparent": true,
+      "sizeBytes": 145829
+    },
+    {
+      "path": "assets/emotions/thinking/momo_work_deep_thinking.png",
+      "androidDrawable": "R.drawable.momo_work_deep_thinking",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 512,
+      "height": 512,
+      "transparent": true,
+      "sizeBytes": 78150
+    },
+    {
+      "path": "assets/emotions/thinking/momo_work_thinking.png",
+      "androidDrawable": "R.drawable.momo_work_thinking",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 512,
+      "height": 512,
+      "transparent": true,
+      "sizeBytes": 54030
+    },
+    {
+      "path": "assets/emotions/listening/momo_wink.png",
+      "androidDrawable": "R.drawable.momo_wink",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 390,
+      "height": 407,
+      "transparent": true,
+      "sizeBytes": 143106
+    },
+    {
+      "path": "assets/emotions/idle/momo_sleepy.png",
+      "androidDrawable": "R.drawable.momo_sleepy",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 400,
+      "height": 416,
+      "transparent": true,
+      "sizeBytes": 141294
+    },
+    {
+      "path": "assets/emotions/other/momo_work_coding.png",
+      "androidDrawable": "R.drawable.momo_work_coding",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 512,
+      "height": 512,
+      "transparent": true,
+      "sizeBytes": 53558
+    },
+    {
+      "path": "assets/emotions/other/momo_work_recharging.png",
+      "androidDrawable": "R.drawable.momo_work_recharging",
+      "type": "emotion_sprite",
+      "format": "png",
+      "width": 512,
+      "height": 512,
+      "transparent": true,
+      "sizeBytes": 54124
+    }
+  ]
+}
