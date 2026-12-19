@@ -207,12 +207,9 @@ object GeminiClient {
                         throw parsed.exceptionOrNull() ?: IllegalStateException("Gemini valid JSON plan pathayni.")
                     }
                 } else {
-                val message = if (code !in 200..299) {
-                    runCatching {
+                    val message = runCatching {
                         JSONObject(responseText).optJSONObject("error")?.optString("message")
                     }.getOrNull()
-                } else null
-                if (code !in 200..299) {
                     if (code in RETRYABLE_HTTP_CODES && attempt < 2) {
                         val serverDelay = connection.getHeaderField("Retry-After")?.toLongOrNull()?.times(1000L)
                         retryDelayMs = serverDelay?.coerceIn(500L, 5000L) ?: (700L shl attempt)
