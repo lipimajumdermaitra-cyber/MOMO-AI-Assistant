@@ -45,10 +45,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +58,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -265,9 +268,10 @@ fun MomoOverlayContent(
                 }
             }
 
-            // Transparent floating character sprite with lightweight procedural VFX
+            // Transparent floating character sprite with AntiGem-style living AI pet physics & VFX
             MomoCharacterBadge(
                 avatarRes = avatarRes,
+                emotion = state.emotion,
                 activeState = activeState,
                 sizeDp = state.characterSize.sizeDp,
                 reducedMotion = state.reducedMotion,
@@ -282,6 +286,7 @@ fun MomoOverlayContent(
 @Composable
 private fun MomoCharacterBadge(
     avatarRes: Int,
+    emotion: String,
     activeState: AssistantState,
     sizeDp: Float,
     reducedMotion: Boolean,
@@ -289,6 +294,26 @@ private fun MomoCharacterBadge(
     onDrag: (Float, Float) -> Unit,
     onDragEnd: () -> Unit
 ) {
+    val petSim = remember { MomoLivingPetSim() }
+    var frameTick by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(reducedMotion, activeState, emotion) {
+        if (reducedMotion) {
+            petSim.step(0.016f, activeState, emotion, reducedMotion = true)
+            frameTick++
+            return@LaunchedEffect
+        }
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { nanos ->
+                val dt = if (lastNanos == 0L) 0.016f else (nanos - lastNanos) / 1_000_000_000f
+                lastNanos = nanos
+                petSim.step(dt, activeState, emotion, reducedMotion = false)
+                frameTick++
+            }
+        }
+    }
+
     val shouldAnimate = !reducedMotion && (activeState == AssistantState.IDLE || activeState.isActiveVoiceOrAi)
     val infinite = if (shouldAnimate) rememberInfiniteTransition(label = "momo-vfx") else null
 
@@ -313,29 +338,43 @@ private fun MomoCharacterBadge(
         value
     } else 0f
 
-    val floatY = when {
-        reducedMotion -> 0f
-        activeState == AssistantState.SPEAKING -> -phase * 5f
-        activeState == AssistantState.IDLE -> -phase * 3f
-        activeState == AssistantState.LISTENING -> -phase * 2.5f
-        else -> 0f
+    // Force snapshot read so transform updates every physics frame
+    @Suppress("UNUSED_VARIABLE") val tick = frameTick
+    val effectiveAvatarRes = when {
+        activeState == AssistantState.IDLE && petSim.sleeping -> R.drawable.momo_sleepy
+        petSim.isDizzy && activeState == AssistantState.IDLE -> R.drawable.momo_crying
+        else -> avatarRes
     }
+
+    val sq = petSim.squash.v.coerceIn(-0.18f, 0.22f)
+    val scaleX = 1f + sq
+    val scaleY = 1f - sq * 0.85f
+    val rotZ = petSim.tilt.v.coerceIn(-28f, 28f)
+    val hopY = petSim.hopOffsetY
 
     var isDragging by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
-            .size((sizeDp + 16f).dp)
+            .size((sizeDp + 24f).dp)
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { isDragging = true },
+                    onDragStart = {
+                        isDragging = true
+                        petSim.onDragStart()
+                    },
                     onDragEnd = {
                         isDragging = false
+                        petSim.onDragEnd()
                         onDragEnd()
                     },
-                    onDragCancel = { isDragging = false },
+                    onDragCancel = {
+                        isDragging = false
+                        petSim.onDragEnd()
+                    },
                     onDrag = { change, drag ->
                         change.consume()
+                        petSim.onDragDelta(drag.x, drag.y)
                         onDrag(drag.x, drag.y)
                     }
                 )
@@ -344,82 +383,115 @@ private fun MomoCharacterBadge(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                if (!isDragging) onTap()
+                if (!isDragging) {
+                    petSim.onInteraction(withHop = true, spawnSparkles = true)
+                    onTap()
+                }
             }
             .semantics {
                 contentDescription = "${activeState.contentDescription}. Tap for voice, drag to move."
             },
         contentAlignment = Alignment.Center
     ) {
-        // Lightweight procedural Canvas VFX (zero black box, low GPU cost)
-        if (activeState.isActiveVoiceOrAi || activeState == AssistantState.ERROR) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val baseR = size.minDimension * 0.42f
-                when (activeState) {
-                    AssistantState.LISTENING -> {
-                        val pulseR = baseR + phase * 10f
+        // Lightweight procedural Canvas VFX + living pet particle pool (zero black box)
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val baseR = size.minDimension * 0.39f
+            when (activeState) {
+                AssistantState.LISTENING -> {
+                    val pulseR = baseR + phase * 10f
+                    drawCircle(
+                        color = Aqua.copy(alpha = 0.55f - phase * 0.25f),
+                        radius = pulseR,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 3.5f)
+                    )
+                }
+                AssistantState.THINKING -> {
+                    val angle = phase * 2f * PI.toFloat()
+                    for (i in 0 until 3) {
+                        val a = angle + i * (2f * PI.toFloat() / 3f)
+                        val px = cx + cos(a) * (baseR + 5f)
+                        val py = cy + sin(a) * (baseR + 5f)
                         drawCircle(
-                            color = Aqua.copy(alpha = 0.55f - phase * 0.25f),
-                            radius = pulseR,
-                            center = Offset(cx, cy),
-                            style = Stroke(width = 3.5f)
+                            color = Violet.copy(alpha = 0.85f),
+                            radius = 4.5f,
+                            center = Offset(px, py)
                         )
                     }
-                    AssistantState.THINKING -> {
-                        val angle = phase * 2f * PI.toFloat()
-                        for (i in 0 until 3) {
-                            val a = angle + i * (2f * PI.toFloat() / 3f)
-                            val px = cx + cos(a) * (baseR + 4f)
-                            val py = cy + sin(a) * (baseR + 4f)
-                            drawCircle(
-                                color = Violet.copy(alpha = 0.85f),
-                                radius = 4.5f,
-                                center = Offset(px, py)
-                            )
+                }
+                AssistantState.SPEAKING -> {
+                    drawCircle(
+                        color = ElectricBlue.copy(alpha = 0.45f),
+                        radius = baseR + 2f + phase * 5f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 3f)
+                    )
+                    val barCount = 5
+                    val barW = 4.5f
+                    val gap = 4.5f
+                    val totalW = barCount * barW + (barCount - 1) * gap
+                    val startX = cx - totalW / 2f
+                    val bottomY = size.height - 6f
+                    for (i in 0 until barCount) {
+                        val wave = sin((phase * 2f * PI + i * 1.1).toFloat()).let { (it + 1f) / 2f }
+                        val h = 6f + wave * 12f
+                        drawRoundRect(
+                            color = ElectricBlue,
+                            topLeft = Offset(startX + i * (barW + gap), bottomY - h),
+                            size = Size(barW, h),
+                            cornerRadius = CornerRadius(3f, 3f)
+                        )
+                    }
+                }
+                AssistantState.ERROR -> {
+                    drawCircle(
+                        color = ErrorRed.copy(alpha = 0.7f),
+                        radius = baseR + 2f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 3.5f, cap = StrokeCap.Round)
+                    )
+                }
+                else -> Unit
+            }
+
+            // Pooled living-pet particles (hearts, sparkles, dizzy dots, sleep Zzzs)
+            for (p in petSim.particles) {
+                if (!p.alive) continue
+                val life = (p.age / p.maxAge).coerceIn(0f, 1f)
+                val alpha = (1f - life).coerceIn(0f, 1f)
+                val px = cx + p.x
+                val py = cy + p.y
+                val sz = p.size * (0.7f + 0.5f * sin(life * PI.toFloat()))
+                when (p.kind) {
+                    PetParticleKind.HEART -> {
+                        val path = Path().apply {
+                            moveTo(px, py + sz * 0.45f)
+                            cubicTo(px - sz, py - sz * 0.1f, px - sz * 0.55f, py - sz * 0.9f, px, py - sz * 0.35f)
+                            cubicTo(px + sz * 0.55f, py - sz * 0.9f, px + sz, py - sz * 0.1f, px, py + sz * 0.45f)
                         }
+                        drawPath(path, p.color.copy(alpha = alpha))
                     }
-                    AssistantState.SPEAKING -> {
-                        drawCircle(
-                            color = ElectricBlue.copy(alpha = 0.45f),
-                            radius = baseR + 2f + phase * 5f,
-                            center = Offset(cx, cy),
-                            style = Stroke(width = 3f)
-                        )
-                        // Subtle talking waveform bars at the bottom of Momo
-                        val barCount = 5
-                        val barW = 4.5f
-                        val gap = 4.5f
-                        val totalW = barCount * barW + (barCount - 1) * gap
-                        val startX = cx - totalW / 2f
-                        val bottomY = size.height - 6f
-                        for (i in 0 until barCount) {
-                            val wave = sin((phase * 2f * PI + i * 1.1).toFloat()).let { (it + 1f) / 2f }
-                            val h = 6f + wave * 12f
-                            drawRoundRect(
-                                color = ElectricBlue,
-                                topLeft = Offset(startX + i * (barW + gap), bottomY - h),
-                                size = Size(barW, h),
-                                cornerRadius = CornerRadius(3f, 3f)
-                            )
-                        }
+                    PetParticleKind.SPARKLE -> {
+                        drawLine(p.color.copy(alpha = alpha), Offset(px - sz, py), Offset(px + sz, py), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                        drawLine(p.color.copy(alpha = alpha), Offset(px, py - sz), Offset(px, py + sz), strokeWidth = 2.2f, cap = StrokeCap.Round)
                     }
-                    AssistantState.ERROR -> {
-                        drawCircle(
-                            color = ErrorRed.copy(alpha = 0.7f),
-                            radius = baseR + 2f,
-                            center = Offset(cx, cy),
-                            style = Stroke(width = 3.5f, cap = StrokeCap.Round)
-                        )
+                    PetParticleKind.ZZZ -> {
+                        val s = sz * 0.55f
+                        drawLine(p.color.copy(alpha = alpha), Offset(px - s, py - s), Offset(px + s, py - s), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                        drawLine(p.color.copy(alpha = alpha), Offset(px + s, py - s), Offset(px - s, py + s), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                        drawLine(p.color.copy(alpha = alpha), Offset(px - s, py + s), Offset(px + s, py + s), strokeWidth = 2.2f, cap = StrokeCap.Round)
                     }
-                    else -> Unit
+                    PetParticleKind.DOT -> {
+                        drawCircle(p.color.copy(alpha = alpha), radius = sz * 0.45f, center = Offset(px, py))
+                    }
                 }
             }
         }
 
         Crossfade(
-            targetState = avatarRes,
+            targetState = effectiveAvatarRes,
             animationSpec = tween(if (reducedMotion) 0 else 280),
             label = "momo-emotion"
         ) { res ->
@@ -428,7 +500,12 @@ private fun MomoCharacterBadge(
                 contentDescription = null,
                 modifier = Modifier
                     .size(sizeDp.dp)
-                    .graphicsLayer { translationY = floatY },
+                    .graphicsLayer {
+                        translationY = hopY
+                        rotationZ = rotZ
+                        this.scaleX = scaleX
+                        this.scaleY = scaleY
+                    },
                 contentScale = ContentScale.Fit
             )
         }
