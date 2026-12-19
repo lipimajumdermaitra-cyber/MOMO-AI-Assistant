@@ -71,6 +71,7 @@ class AssistantOverlayService : Service() {
     private var wakePhraseEnabled = false
     private var listeningForWakePhrase = false
     private var awaitingWakeCommand = false
+    private var lastPartialSpeech = ""
     private var settings = AssistantSettings.Snapshot()
 
     override fun onCreate() {
@@ -410,7 +411,7 @@ class AssistantOverlayService : Service() {
         sfxPlayer?.play(MomoSfxPlayer.Cue.VOICE_STOP)
     }
 
-    private fun createSpeechRecognizer(forceDefault: Boolean = false) {
+    private fun createSpeechRecognizer(forceDefault: Boolean = true) {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             OverlayUiState.message = "Ei phone-e speech recognition service available nei. Keyboard diye likhte paro."
             return
@@ -427,6 +428,7 @@ class AssistantOverlayService : Service() {
         speechRecognizer = recognizerInstance.also { recognizer ->
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: android.os.Bundle?) {
+                    lastPartialSpeech = ""
                     setAssistantState(AssistantState.LISTENING)
                     OverlayUiState.emotion = if (listeningForWakePhrase) "sleepy" else "wink"
                     OverlayUiState.message = if (listeningForWakePhrase) "Wake phrase mode on. Say ‘Hello Momo’." else "Bolo, ami shunchi…"
@@ -435,9 +437,16 @@ class AssistantOverlayService : Service() {
                 override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
+                override fun onEndOfSpeech() {
+                    if (!listeningForWakePhrase && OverlayUiState.assistantState == AssistantState.LISTENING) {
+                        OverlayUiState.message = "Processing voice…"
+                    }
+                }
 
                 override fun onError(error: Int) {
+                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                        runCatching { speechRecognizer?.cancel() }
+                    }
                     if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
                         error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
                         error == SpeechRecognizer.ERROR_CLIENT
@@ -452,15 +461,40 @@ class AssistantOverlayService : Service() {
                         }
                         scheduleWakePhraseRestart()
                     } else {
+                        val fallbackText = lastPartialSpeech.trim()
+                        lastPartialSpeech = ""
+                        if (!listeningForWakePhrase && fallbackText.isNotBlank() &&
+                            (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                        ) {
+                            sfxPlayer?.play(MomoSfxPlayer.Cue.RECOGNIZED)
+                            OverlayUiState.input = fallbackText
+                            handleInput(fallbackText)
+                            return
+                        }
                         setAssistantState(AssistantState.ERROR)
                         OverlayUiState.emotion = "thinking"
-                        OverlayUiState.message = "Voice clear shona jayni. Abar bolo ba type koro."
+                        OverlayUiState.message = when (error) {
+                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                                "Kichu shona jayni. Abar tap kore bolo."
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                                "Voice-er jonno internet check koro ba type koro."
+                            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                                "Ei language pack phone-e nei. Settings-e English/System Default try koro."
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                                "Microphone permission allow koro."
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                                "Mic busy chilo. Abar tap koro."
+                            else -> "Voice clear shona jayni (code $error). Abar bolo ba type koro."
+                        }
                         sfxPlayer?.play(MomoSfxPlayer.Cue.VOICE_ERROR)
                     }
                 }
 
                 override fun onResults(results: android.os.Bundle?) {
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty().trim()
+                        .ifBlank { lastPartialSpeech.trim() }
+                    lastPartialSpeech = ""
                     if (listeningForWakePhrase) {
                         setAssistantState(AssistantState.IDLE)
                         handleWakePhraseResult(spoken)
@@ -472,12 +506,22 @@ class AssistantOverlayService : Service() {
                             handleInput(spoken)
                         } else {
                             setAssistantState(AssistantState.IDLE)
+                            OverlayUiState.message = "Kichu bujhte parini. Abar bolo."
                             if (wakePhraseEnabled) scheduleWakePhraseRestart()
                         }
                     }
                 }
 
-                override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
+                override fun onPartialResults(partialResults: android.os.Bundle?) {
+                    if (listeningForWakePhrase) return
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull().orEmpty().trim()
+                    if (partial.isNotBlank()) {
+                        lastPartialSpeech = partial
+                        OverlayUiState.message = "“$partial”"
+                    }
+                }
+
                 override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
             })
         }
@@ -549,19 +593,26 @@ class AssistantOverlayService : Service() {
         startWakePhraseListening()
     }
 
-    private fun buildRecognizerIntent(partialResults: Boolean, maxResults: Int, silenceMs: Long? = null): Intent {
+    private fun buildRecognizerIntent(
+        partialResults: Boolean,
+        maxResults: Int,
+        silenceMs: Long = 1800L,
+        preferOffline: Boolean = false
+    ): Intent {
         val langTag = settings.voiceLanguage.takeIf { it != VoiceLanguage.SYSTEM_DEFAULT }?.tag
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             if (!langTag.isNullOrBlank()) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
             }
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            if (preferOffline) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partialResults)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, maxResults)
-            if (silenceMs != null) {
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
-            }
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
         }
     }
 
@@ -570,7 +621,10 @@ class AssistantOverlayService : Service() {
         val recognizer = speechRecognizer ?: run { createSpeechRecognizer(); speechRecognizer } ?: return
         listeningForWakePhrase = true
         setAssistantState(AssistantState.LISTENING)
-        runCatching { recognizer.startListening(buildRecognizerIntent(partialResults = false, maxResults = 2, silenceMs = 2500L)) }
+        runCatching {
+            recognizer.cancel()
+            recognizer.startListening(buildRecognizerIntent(partialResults = false, maxResults = 2, silenceMs = 2500L, preferOffline = false))
+        }
             .onFailure {
                 listeningForWakePhrase = false
                 setAssistantState(AssistantState.ERROR)
@@ -581,11 +635,14 @@ class AssistantOverlayService : Service() {
     private fun startCommandListening() {
         val recognizer = speechRecognizer ?: run { createSpeechRecognizer(); speechRecognizer } ?: return
         listeningForWakePhrase = false
+        lastPartialSpeech = ""
         setAssistantState(AssistantState.LISTENING)
         OverlayUiState.emotion = "wink"
         OverlayUiState.message = "Ji, ami shunchi. Ebar tomar command bolo…"
-        sfxPlayer?.play(MomoSfxPlayer.Cue.LISTENING)
-        runCatching { recognizer.startListening(buildRecognizerIntent(partialResults = true, maxResults = 3)) }
+        runCatching {
+            recognizer.cancel()
+            recognizer.startListening(buildRecognizerIntent(partialResults = true, maxResults = 3, silenceMs = 1800L, preferOffline = false))
+        }
             .onFailure {
                 setAssistantState(AssistantState.ERROR)
                 OverlayUiState.message = "Command mic start hoyni: ${it.message}"
