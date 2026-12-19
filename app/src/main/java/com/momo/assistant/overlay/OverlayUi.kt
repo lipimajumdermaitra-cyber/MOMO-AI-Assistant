@@ -114,8 +114,13 @@ object OverlayUiState {
     var characterStyle by mutableStateOf(CharacterStyle.LIVING_PET)
     var contactsCount by mutableStateOf(0)
     var isRunning by mutableStateOf(false)
+    var petDanceToken by mutableStateOf(0L)
     var pendingPlan by mutableStateOf<ActionPlan?>(null)
     val messages = mutableStateListOf<ChatMessage>()
+
+    fun triggerPetDance() {
+        petDanceToken++
+    }
 
     fun addMessage(role: MessageRole, text: String, status: MessageStatus = MessageStatus.COMPLETED): String {
         val msg = ChatMessage(role = role, text = text, status = status)
@@ -213,6 +218,7 @@ fun MomoOverlayContent(
             sizeDp = state.characterSize.sizeDp,
             characterStyle = state.characterStyle,
             reducedMotion = state.reducedMotion,
+            petDanceToken = state.petDanceToken,
             onTap = onMic,
             onOpenPanel = onTogglePanel,
             onDrag = onDrag,
@@ -229,6 +235,7 @@ private fun MomoCharacterBadge(
     sizeDp: Float,
     characterStyle: CharacterStyle,
     reducedMotion: Boolean,
+    petDanceToken: Long,
     onTap: () -> Unit,
     onOpenPanel: () -> Unit,
     onDrag: (Float, Float) -> Unit,
@@ -237,6 +244,12 @@ private fun MomoCharacterBadge(
     val petSim = remember { MomoLivingPetSim() }
     val haptics = LocalHapticFeedback.current
     var frameTick by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(petDanceToken) {
+        if (petDanceToken > 0L) {
+            petSim.celebrate()
+        }
+    }
 
     LaunchedEffect(reducedMotion, activeState, emotion) {
         if (reducedMotion) {

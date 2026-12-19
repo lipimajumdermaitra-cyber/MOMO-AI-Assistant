@@ -61,8 +61,8 @@ object GeminiClient {
           when those labels are genuine alternatives for the same one control. The executor will stop if
           more than one distinct control matches.
         - For toggle actions, prefer tap_text_if_missing. Example: target="Follow", value="Following|Requested",
-          verify_text="Following|Requested"; for a Like button, target="Like", value="Unlike|Unlike post",
-          verify_text="Unlike|Unlike post". This prevents accidentally unfollowing or unliking an already-set state.
+          verify_text="Following|Requested"; for a Like button, target="Like", value="Liked|Unlike|Unlike post|Unlike reel",
+          verify_text="Liked|Unlike|Unlike post|Unlike reel". This prevents accidentally unfollowing or unliking an already-set state.
         - Every tap that changes an account/public state MUST include verify_text with the expected visible
           post-action state. The executor reports success only if that text becomes visible after the tap.
           For comments, verify the exact comment text becomes visible. For sending/sharing, verify an
@@ -196,20 +196,32 @@ object GeminiClient {
                 val responseText = (if (code in 200..299) connection.inputStream else connection.errorStream)
                     ?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (code in 200..299) {
-                    return@withContext parseResponse(JSONObject(responseText), maxSteps.coerceIn(1, MAX_STEPS))
-                        .copy(screenFingerprint = visibleScreenText.hashCode())
-                }
-                val message = runCatching {
-                    JSONObject(responseText).optJSONObject("error")?.optString("message")
-                }.getOrNull()
-                if (code in RETRYABLE_HTTP_CODES && attempt < 2) {
-                    val serverDelay = connection.getHeaderField("Retry-After")?.toLongOrNull()?.times(1000L)
-                    retryDelayMs = serverDelay?.coerceIn(500L, 5000L) ?: (700L shl attempt)
+                    val parsed = runCatching {
+                        parseResponse(JSONObject(responseText), maxSteps.coerceIn(1, MAX_STEPS))
+                            .copy(screenFingerprint = visibleScreenText.hashCode())
+                    }
+                    if (parsed.isSuccess) return@withContext parsed.getOrThrow()
+                    if (attempt < 2) {
+                        retryDelayMs = 450L
+                    } else {
+                        throw parsed.exceptionOrNull() ?: IllegalStateException("Gemini valid JSON plan pathayni.")
+                    }
                 } else {
-                    throw IllegalStateException(
-                        message?.takeIf { it.isNotBlank() }
-                            ?: "Gemini API error ($code). API key, model access, quota, or network check koro."
-                    )
+                val message = if (code !in 200..299) {
+                    runCatching {
+                        JSONObject(responseText).optJSONObject("error")?.optString("message")
+                    }.getOrNull()
+                } else null
+                if (code !in 200..299) {
+                    if (code in RETRYABLE_HTTP_CODES && attempt < 2) {
+                        val serverDelay = connection.getHeaderField("Retry-After")?.toLongOrNull()?.times(1000L)
+                        retryDelayMs = serverDelay?.coerceIn(500L, 5000L) ?: (700L shl attempt)
+                    } else {
+                        throw IllegalStateException(
+                            message?.takeIf { it.isNotBlank() }
+                                ?: "Gemini API error ($code). API key, model access, quota, or network check koro."
+                        )
+                    }
                 }
             } catch (error: IOException) {
                 if (attempt == 2) {

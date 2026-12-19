@@ -763,6 +763,16 @@ class AssistantOverlayService : Service() {
         OverlayUiState.pendingPlan = null
         pendingUserRequest = null
         OverlayUiState.addMessage(MessageRole.USER, text)
+        if (Regex("\\b(dance|nach|naach)\\b|নাচ", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            OverlayUiState.triggerPetDance()
+            OverlayUiState.emotion = "cheering"
+            val reply = "Yay! Dekho ami naachchi! ♪(´▽｀)"
+            OverlayUiState.message = reply
+            OverlayUiState.addMessage(MessageRole.ASSISTANT, reply, MessageStatus.COMPLETED)
+            sfxPlayer?.play(MomoSfxPlayer.Cue.SUCCESS)
+            speak(reply)
+            return
+        }
         val pendingReplyId = OverlayUiState.addMessage(MessageRole.ASSISTANT, "Thinking…", MessageStatus.SENDING)
         sfxPlayer?.play(MomoSfxPlayer.Cue.SENT)
 

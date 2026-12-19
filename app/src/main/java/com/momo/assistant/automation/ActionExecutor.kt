@@ -325,7 +325,11 @@ object ActionExecutor {
         requireExact: Boolean = true
     ): StepResult {
         if (expectedLabels.isBlank()) return StepResult(true, "Tap submitted: $actionLabel (no postcondition configured).")
-        val labels = expectedLabels.split('|').map { it.trim() }.filter { it.isNotBlank() }
+        val rawLabels = expectedLabels.split('|').map { it.trim() }.filter { it.isNotBlank() }
+        // Modern Instagram Reels uses "Liked" / "Unlike reel" / "Remove like" as contentDescription.
+        val labels = if (rawLabels.any { it.equals("Unlike", true) || it.equals("Unlike post", true) }) {
+            (rawLabels + listOf("Liked", "Unlike", "Unlike post", "Unlike reel", "Remove like")).distinct()
+        } else rawLabels
         val deadline = System.currentTimeMillis() + 8_000L
         while (System.currentTimeMillis() < deadline) {
             val matched = if (requireExact) {
