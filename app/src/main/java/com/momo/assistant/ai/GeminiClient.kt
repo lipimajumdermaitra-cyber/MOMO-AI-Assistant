@@ -88,6 +88,11 @@ object GeminiClient {
         INSTAGRAM WORKFLOW RULES:
         - For Instagram, open the package com.instagram.android and wait_for_app before interacting.
           Re-read the exposed screen between meaningful navigation steps using wait_for_text checkpoints.
+        - On modern Instagram, the Explore/Search bar is often labelled "Search with Meta AI" or
+          "Ask Meta AI or Search" instead of "Search and explore". For non-sensitive navigation taps
+          (Search, Explore, Reels tab), either leave verify_text empty or use broad alternatives like
+          "Search with Meta AI|Ask Meta AI or Search|Search|Search and explore". Never invent a single
+          outdated exact label for a navigation tap.
         - Add an explicit wait_for_text checkpoint whose target is the exact @username from the request.
           That checkpoint must appear after wait_for_app and before any Follow/Like/Comment/Share action.
           Never act on a similarly named account.

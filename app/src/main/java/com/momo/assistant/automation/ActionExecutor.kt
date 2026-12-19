@@ -137,8 +137,12 @@ object ActionExecutor {
                 Plan exactly one next visible action for the current screen. After it succeeds, Momo will
                 re-read the screen and ask you again. Do not assume the next screen or hidden controls.
                 Never add any action, account, recipient, message, comment text, or target outside the
-                original user request and the user-confirmed preview. For every state-changing tap, include
-                sensitive=true and verify_text. For Follow/Like use tap_text_if_missing with already-set
+                original user request and the user-confirmed preview. For every state-changing (sensitive)
+                tap (Follow/Like/Comment/Share/Send), include sensitive=true and exact verify_text. For
+                non-sensitive navigation taps (opening Search, Explore, or Reels tab), leave verify_text
+                empty or use alternatives like "Search with Meta AI|Ask Meta AI or Search|Search|Search and explore"
+                because modern Instagram labels the search bar "Search with Meta AI". Never invent a brittle
+                exact postcondition for navigation taps. For Follow/Like use tap_text_if_missing with already-set
                 states, never toggle them off. Do not proceed to sensitive action until the exact target
                 profile handle requested by the user is visible on screen. Use wait_for_app for
                 com.instagram.android before any Instagram UI control. Use visible labels only.
@@ -245,6 +249,18 @@ object ActionExecutor {
                 onProgress = onProgress
             )
             if (!result.startsWith("All planned steps completed")) {
+                val isNavTapPostconditionMiss = !nextStep.isSensitiveByContent() &&
+                    nextStep.type in setOf("tap_text", "tap_text_any") &&
+                    result.contains("expected state", ignoreCase = true) &&
+                    !activeService.readVisibleText().equals(visibleText)
+                if (isNavTapPostconditionMiss) {
+                    // Screen visibly changed after a non-sensitive navigation tap (e.g. Instagram's
+                    // "Search with Meta AI" bar replaced the old "Search and explore" label).
+                    // Re-read the fresh screen on the next checkpoint instead of aborting.
+                    completed += "Navigated via ${nextStep.target.ifBlank { nextStep.type }} (screen changed; re-reading)"
+                    delay(450L)
+                    continue
+                }
                 return "Instagram workflow safe stop: $result"
             }
             if (nextStep.type == "wait_for_app" && nextStep.target.equals("com.instagram.android", true)) {
@@ -302,13 +318,19 @@ object ActionExecutor {
     private suspend fun verifyPostcondition(
         service: AutomationAccessibilityService,
         expectedLabels: String,
-        actionLabel: String
+        actionLabel: String,
+        requireExact: Boolean = true
     ): StepResult {
         if (expectedLabels.isBlank()) return StepResult(true, "Tap submitted: $actionLabel (no postcondition configured).")
         val labels = expectedLabels.split('|').map { it.trim() }.filter { it.isNotBlank() }
         val deadline = System.currentTimeMillis() + 8_000L
         while (System.currentTimeMillis() < deadline) {
-            if (service.hasExactVisibleText(labels)) {
+            val matched = if (requireExact) {
+                service.hasExactVisibleText(labels)
+            } else {
+                service.hasExactVisibleText(labels) || service.hasAnyVisibleText(labels)
+            }
+            if (matched) {
                 return StepResult(true, "Verified on screen after '$actionLabel': ${labels.joinToString(" / ")}")
             }
             delay(350L)
@@ -362,7 +384,7 @@ object ActionExecutor {
                     ?: return StepResult(false, "Accessibility permission active nei. Settings theke Momo service on koro.")
                 if (!service.clickVisibleText(step.target)) {
                     StepResult(false, "Unique visible '${step.target}' control pai ni; bhul jaygay tap kora hoyni.")
-                } else verifyPostcondition(service, step.verifyText, step.target)
+                } else verifyPostcondition(service, step.verifyText, step.target, requireExact = step.isSensitiveByContent())
             }
             "tap_text_any" -> {
                 val service = AutomationAccessibilityService.instance
@@ -370,7 +392,7 @@ object ActionExecutor {
                 val labels = step.target.split('|').map { it.trim() }.filter { it.isNotBlank() }
                 if (!service.clickAnyVisibleText(labels)) {
                     StepResult(false, "Kono unique visible control match koreni: ${labels.joinToString()}; safe stop.")
-                } else verifyPostcondition(service, step.verifyText, labels.joinToString(" / "))
+                } else verifyPostcondition(service, step.verifyText, labels.joinToString(" / "), requireExact = step.isSensitiveByContent())
             }
             "tap_text_if_missing" -> {
                 val service = AutomationAccessibilityService.instance
@@ -382,7 +404,7 @@ object ActionExecutor {
                     val targets = step.target.split('|').map { it.trim() }.filter { it.isNotBlank() }
                     if (!service.clickAnyVisibleText(targets)) {
                         StepResult(false, "Expected action control '${step.target}' not uniquely found; safe stop.")
-                    } else verifyPostcondition(service, step.verifyText, step.target)
+                    } else verifyPostcondition(service, step.verifyText, step.target, requireExact = step.isSensitiveByContent())
                 }
             }
             "type_text" -> {
