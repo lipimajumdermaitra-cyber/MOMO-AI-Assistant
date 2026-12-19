@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.momo.assistant.R
 import com.momo.assistant.data.AssistantSettings
+import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.OverlaySize
 import com.momo.assistant.state.VoiceLanguage
 
@@ -71,6 +72,7 @@ fun MainScreen(
     onOpenAccessibilitySettings: () -> Unit,
     onSyncContacts: () -> Unit,
     onSelectOverlaySize: (OverlaySize) -> Unit = {},
+    onSelectCharacterStyle: (CharacterStyle) -> Unit = {},
     onSelectVoiceLanguage: (VoiceLanguage) -> Unit = {},
     onToggleTts: (Boolean) -> Unit = {},
     onChangeTtsRate: (Float) -> Unit = {},
@@ -214,6 +216,22 @@ fun MainScreen(
                 SectionTitle("04", "Customize Momo", "Floating character size, voice language, audio, and motion preferences.")
                 Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Character style", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CharacterStyle.entries.forEach { style ->
+                                val selected = settings.characterStyle == style
+                                Button(
+                                    onClick = { onSelectCharacterStyle(style) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (selected) Color(0xFF19A397) else Color(0xFF1E334D),
+                                        contentColor = Color.White
+                                    )
+                                ) { Text(style.displayName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                            }
+                        }
+
                         Text("Character size", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OverlaySize.entries.forEach { size ->

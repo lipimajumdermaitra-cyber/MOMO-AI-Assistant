@@ -25,6 +25,7 @@ import com.momo.assistant.data.AssistantSettings
 import com.momo.assistant.data.SecurePrefs
 import com.momo.assistant.overlay.AssistantOverlayService
 import com.momo.assistant.overlay.OverlayUiState
+import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.OverlaySize
 import com.momo.assistant.state.VoiceLanguage
 import com.momo.assistant.ui.MainScreen
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     onOpenAccessibilitySettings = ::openAccessibilitySettings,
                     onSyncContacts = ::requestContactSync,
                     onSelectOverlaySize = ::updateOverlaySize,
+                    onSelectCharacterStyle = ::updateCharacterStyle,
                     onSelectVoiceLanguage = ::updateVoiceLanguage,
                     onToggleTts = ::updateTtsEnabled,
                     onChangeTtsRate = ::updateTtsRate,
@@ -103,6 +105,13 @@ class MainActivity : ComponentActivity() {
         AssistantSettings.saveOverlaySize(this, size)
         settingsSnapshot = settingsSnapshot.copy(overlaySize = size)
         OverlayUiState.characterSize = size
+        notifyRunningServiceReload()
+    }
+
+    private fun updateCharacterStyle(style: CharacterStyle) {
+        AssistantSettings.saveCharacterStyle(this, style)
+        settingsSnapshot = settingsSnapshot.copy(characterStyle = style)
+        OverlayUiState.characterStyle = style
         notifyRunningServiceReload()
     }
 

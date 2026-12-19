@@ -138,3 +138,13 @@ enum class OverlaySize(val sizeDp: Float, val displayName: String) {
             entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: NORMAL
     }
 }
+
+enum class CharacterStyle(val displayName: String) {
+    LIVING_PET("Living Pet"),
+    CLASSIC_PNG("Classic PNG");
+
+    companion object {
+        fun fromName(name: String?): CharacterStyle =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: LIVING_PET
+    }
+}

@@ -1,6 +1,7 @@
 package com.momo.assistant.data
 
 import android.content.Context
+import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.OverlaySize
 import com.momo.assistant.state.VoiceLanguage
 
@@ -21,11 +22,13 @@ object AssistantSettings {
     private const val KEY_TTS_RATE = "tts_rate"
     private const val KEY_SFX_ENABLED = "sfx_enabled"
     private const val KEY_REDUCED_MOTION = "reduced_motion"
+    private const val KEY_CHARACTER_STYLE = "character_style"
 
     data class Snapshot(
         val overlayXRatio: Float = 0.96f,
         val overlayYRatio: Float = 0.28f,
         val overlaySize: OverlaySize = OverlaySize.NORMAL,
+        val characterStyle: CharacterStyle = CharacterStyle.LIVING_PET,
         val voiceLanguage: VoiceLanguage = VoiceLanguage.BENGALI,
         val ttsEnabled: Boolean = true,
         val ttsRate: Float = 0.95f,
@@ -40,6 +43,7 @@ object AssistantSettings {
                 overlayXRatio = clampRatio(prefs.getFloat(KEY_OVERLAY_X_RATIO, 0.96f)),
                 overlayYRatio = clampRatio(prefs.getFloat(KEY_OVERLAY_Y_RATIO, 0.28f)),
                 overlaySize = OverlaySize.fromName(prefs.getString(KEY_OVERLAY_SIZE, OverlaySize.NORMAL.name)),
+                characterStyle = CharacterStyle.fromName(prefs.getString(KEY_CHARACTER_STYLE, CharacterStyle.LIVING_PET.name)),
                 voiceLanguage = VoiceLanguage.fromTag(prefs.getString(KEY_VOICE_LANGUAGE, VoiceLanguage.BENGALI.tag)),
                 ttsEnabled = prefs.getBoolean(KEY_TTS_ENABLED, true),
                 ttsRate = clampSpeechRate(prefs.getFloat(KEY_TTS_RATE, 0.95f)),
@@ -96,6 +100,13 @@ object AssistantSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
             .putBoolean(KEY_REDUCED_MOTION, enabled)
+            .apply()
+    }
+
+    fun saveCharacterStyle(context: Context, style: CharacterStyle) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
+            .putString(KEY_CHARACTER_STYLE, style.name)
             .apply()
     }
 

@@ -118,6 +118,7 @@ class AssistantOverlayService : Service() {
 
     private fun applySettingsToUi() {
         OverlayUiState.characterSize = settings.overlaySize
+        OverlayUiState.characterStyle = settings.characterStyle
         OverlayUiState.ttsEnabled = settings.ttsEnabled
         OverlayUiState.reducedMotion = settings.reducedMotion
     }

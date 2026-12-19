@@ -20,7 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,8 +63,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.momo.assistant.R
 import com.momo.assistant.automation.ActionPlan
 import com.momo.assistant.state.AssistantState
+import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.ChatMessage
 import com.momo.assistant.state.MessageRole
 import com.momo.assistant.state.MessageStatus
@@ -108,6 +111,7 @@ object OverlayUiState {
     var reducedMotion by mutableStateOf(false)
     var panelExpanded by mutableStateOf(false)
     var characterSize by mutableStateOf(OverlaySize.NORMAL)
+    var characterStyle by mutableStateOf(CharacterStyle.LIVING_PET)
     var contactsCount by mutableStateOf(0)
     var isRunning by mutableStateOf(false)
     var pendingPlan by mutableStateOf<ActionPlan?>(null)
@@ -201,85 +205,19 @@ fun MomoOverlayContent(
             )
         }
 
-        // Transparent floating character row (always clean, no black/white box behind Momo!)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            // Subtle floating pill chip to open/close chat on demand
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = when (activeState) {
-                    AssistantState.LISTENING -> Color(0xCC0D4F54)
-                    AssistantState.THINKING -> Color(0xCC2C2159)
-                    AssistantState.SPEAKING -> Color(0xCC123E69)
-                    AssistantState.ERROR -> Color(0xCC5A1E24)
-                    else -> Color(0xB30B1728)
-                },
-                border = BorderStroke(
-                    1.dp,
-                    when (activeState) {
-                        AssistantState.LISTENING -> Aqua
-                        AssistantState.THINKING -> Violet
-                        AssistantState.SPEAKING -> ElectricBlue
-                        AssistantState.ERROR -> ErrorRed
-                        else -> Color(0x6675E3D9)
-                    }
-                ),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onTogglePanel() }
-                    .semantics {
-                        contentDescription = if (state.panelExpanded) "Minimize Momo chat panel" else "Open Momo chat panel"
-                    }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when (activeState) {
-                                    AssistantState.LISTENING -> Aqua
-                                    AssistantState.THINKING -> Violet
-                                    AssistantState.SPEAKING -> ElectricBlue
-                                    AssistantState.ERROR -> ErrorRed
-                                    else -> Color(0xFF62DFAF)
-                                }
-                            )
-                    )
-                    Text(
-                        text = if (activeState.isActiveVoiceOrAi || activeState == AssistantState.ERROR) {
-                            activeState.label
-                        } else if (state.panelExpanded) {
-                            "Hide"
-                        } else {
-                            "Chat"
-                        },
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            // Transparent floating character sprite with AntiGem-style living AI pet physics & VFX
-            MomoCharacterBadge(
-                avatarRes = avatarRes,
-                emotion = state.emotion,
-                activeState = activeState,
-                sizeDp = state.characterSize.sizeDp,
-                reducedMotion = state.reducedMotion,
-                onTap = onMic,
-                onDrag = onDrag,
-                onDragEnd = onDragEnd
-            )
-        }
+        // Pure transparent floating living pet (zero persistent pills/boxes — tap for voice, double-tap/long-press for chat!)
+        MomoCharacterBadge(
+            avatarRes = avatarRes,
+            emotion = state.emotion,
+            activeState = activeState,
+            sizeDp = state.characterSize.sizeDp,
+            characterStyle = state.characterStyle,
+            reducedMotion = state.reducedMotion,
+            onTap = onMic,
+            onOpenPanel = onTogglePanel,
+            onDrag = onDrag,
+            onDragEnd = onDragEnd
+        )
     }
 }
 
@@ -289,12 +227,15 @@ private fun MomoCharacterBadge(
     emotion: String,
     activeState: AssistantState,
     sizeDp: Float,
+    characterStyle: CharacterStyle,
     reducedMotion: Boolean,
     onTap: () -> Unit,
+    onOpenPanel: () -> Unit,
     onDrag: (Float, Float) -> Unit,
     onDragEnd: () -> Unit
 ) {
     val petSim = remember { MomoLivingPetSim() }
+    val haptics = LocalHapticFeedback.current
     var frameTick by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(reducedMotion, activeState, emotion) {
@@ -358,6 +299,24 @@ private fun MomoCharacterBadge(
         modifier = Modifier
             .size((sizeDp + 24f).dp)
             .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        petSim.onInteraction(withHop = true, spawnSparkles = true)
+                        onTap()
+                    },
+                    onDoubleTap = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        petSim.onInteraction(withHop = true, spawnSparkles = true)
+                        onOpenPanel()
+                    },
+                    onLongPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        petSim.onInteraction(withHop = false, spawnSparkles = true)
+                        onOpenPanel()
+                    }
+                )
+            }
+            .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = {
                         isDragging = true
@@ -379,17 +338,8 @@ private fun MomoCharacterBadge(
                     }
                 )
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                if (!isDragging) {
-                    petSim.onInteraction(withHop = true, spawnSparkles = true)
-                    onTap()
-                }
-            }
             .semantics {
-                contentDescription = "${activeState.contentDescription}. Tap for voice, drag to move."
+                contentDescription = "${activeState.contentDescription}. Tap for voice, double-tap or long-press for chat, drag to move."
             },
         contentAlignment = Alignment.Center
     ) {
@@ -490,24 +440,46 @@ private fun MomoCharacterBadge(
             }
         }
 
-        Crossfade(
-            targetState = effectiveAvatarRes,
-            animationSpec = tween(if (reducedMotion) 0 else 280),
-            label = "momo-emotion"
-        ) { res ->
-            Image(
-                painter = painterResource(res),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(sizeDp.dp)
-                    .graphicsLayer {
-                        translationY = hopY
-                        rotationZ = rotZ
-                        this.scaleX = scaleX
-                        this.scaleY = scaleY
-                    },
-                contentScale = ContentScale.Fit
-            )
+        if (characterStyle == CharacterStyle.LIVING_PET) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                with(MomoVectorPetRenderer) {
+                    drawMomoPet(
+                        centerX = size.width / 2f,
+                        centerY = size.height / 2f,
+                        radius = size.minDimension * 0.31f,
+                        time = petSim.time,
+                        assistantState = activeState,
+                        emotion = emotion,
+                        sleeping = petSim.sleeping && activeState == AssistantState.IDLE,
+                        dizzy = petSim.isDizzy && activeState == AssistantState.IDLE,
+                        held = petSim.held,
+                        hopOffsetY = hopY,
+                        squash = petSim.squash.v,
+                        tiltDeg = rotZ,
+                        reducedMotion = reducedMotion
+                    )
+                }
+            }
+        } else {
+            Crossfade(
+                targetState = effectiveAvatarRes,
+                animationSpec = tween(if (reducedMotion) 0 else 280),
+                label = "momo-emotion"
+            ) { res ->
+                Image(
+                    painter = painterResource(res),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(sizeDp.dp)
+                        .graphicsLayer {
+                            translationY = hopY
+                            rotationZ = rotZ
+                            this.scaleX = scaleX
+                            this.scaleY = scaleY
+                        },
+                    contentScale = ContentScale.Fit
+                )
+            }
         }
     }
 }
@@ -774,8 +746,8 @@ private fun MomoChatPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Tap Momo for voice • Drag to move",
-                    fontSize = 9.sp,
+                    text = "Tap = voice • Hold/2x tap = chat • Drag = move",
+                    fontSize = 8.5.sp,
                     color = Color(0xFF7D90A8)
                 )
                 Text(
