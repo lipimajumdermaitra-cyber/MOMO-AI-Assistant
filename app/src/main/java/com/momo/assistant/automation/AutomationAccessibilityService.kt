@@ -2,8 +2,10 @@ package com.momo.assistant.automation
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.provider.Settings
@@ -137,6 +139,17 @@ class AutomationAccessibilityService : AccessibilityService() {
                 output.add(entry)
             } else if (node.isEditable) {
                 output.add("[EMPTY_INPUT]")
+            } else if (node.isClickable) {
+                val resId = node.viewIdResourceName?.substringAfterLast('/')?.trim().orEmpty()
+                if (resId.isNotBlank() && !isGenericViewId(resId)) {
+                    val rect = Rect().also(node::getBoundsInScreen)
+                    val zone = when {
+                        rect.centerY() < screenHeight * 0.25f -> "top"
+                        rect.centerY() > screenHeight * 0.78f -> "bot"
+                        else -> "mid"
+                    }
+                    output.add("id:$resId [BTN@$zone]")
+                }
             }
         }
         for (index in 0 until node.childCount) {
@@ -235,22 +248,36 @@ class AutomationAccessibilityService : AccessibilityService() {
     fun clickVisibleText(label: String, allowFirstIfMultiple: Boolean = false): Boolean =
         clickAnyVisibleText(listOf(label), allowFirstIfMultiple)
 
+    private fun isGenericViewId(resId: String): Boolean {
+        val lower = resId.lowercase()
+        return lower in setOf("root", "content", "container", "layout", "frame", "wrapper", "recycler_view", "list", "view")
+    }
+
     /**
      * Tries caller-supplied labels in priority order across all visible external windows.
-     * Collapses nested clickable wrappers belonging to the same widget instead of failing as ambiguous.
+     * Collapses nested clickable wrappers, prefers specific inner controls, and falls back
+     * to a verified center-point accessibility gesture when a visible UI node has no clickable flag.
      */
     fun clickAnyVisibleText(labels: List<String>, allowFirstIfMultiple: Boolean = false): Boolean {
         if (labels.isEmpty()) return false
         val roots = externalRoots()
         if (roots.isEmpty()) return false
+        val dm = resources.displayMetrics
+        val screenH = dm.heightPixels.coerceAtLeast(1)
 
-        for (label in labels.map { it.trim() }.filter { it.isNotBlank() }.distinct()) {
+        for (rawLabel in labels.map { it.trim() }.filter { it.isNotBlank() }.distinct()) {
+            val label = rawLabel.removePrefix("id:")
             for (root in roots) {
                 val exact = findTextNodes(root, label, exact = true)
-                val candidates = if (exact.isNotEmpty()) exact else findTextNodes(root, label, exact = false)
+                val byText = if (exact.isNotEmpty()) exact else findTextNodes(root, label, exact = false)
+                val candidates = if (byText.isNotEmpty()) byText else findByResourceId(root, label)
                 if (candidates.isEmpty()) continue
 
                 val clickableNodes = candidates.mapNotNull(::findClickableAncestor)
+                    .filter { node ->
+                        val r = Rect().also(node::getBoundsInScreen)
+                        r.width() > 2 && r.height() > 2 && r.height() < (screenH * 0.85f)
+                    }
                 val distinctControls = collapseNestedControls(clickableNodes)
                 val targetToClick = when {
                     distinctControls.size == 1 -> distinctControls.single()
@@ -262,7 +289,24 @@ class AutomationAccessibilityService : AccessibilityService() {
                     else -> null
                 }
 
-                val clicked = targetToClick?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                var clicked = targetToClick?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                if (!clicked && (distinctControls.size <= 1 || allowFirstIfMultiple)) {
+                    // Fallback: some Instagram/React/Litho controls (GIF picker items, Reel cards)
+                    // expose visible bounds without isClickable=true or ACTION_CLICK support.
+                    val fallbackNode = targetToClick ?: candidates.minByOrNull { node ->
+                        Rect().also(node::getBoundsInScreen).top
+                    }
+                    if (fallbackNode != null && (candidates.size == 1 || allowFirstIfMultiple || targetToClick != null)) {
+                        val rect = Rect().also(fallbackNode::getBoundsInScreen)
+                        if (rect.width() > 4 && rect.height() > 4 &&
+                            rect.centerX() in 1 until dm.widthPixels &&
+                            rect.centerY() in 1 until dm.heightPixels
+                        ) {
+                            clicked = dispatchTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
+                        }
+                    }
+                }
+
                 clickableNodes.forEach { runCatching { it.recycle() } }
                 candidates.forEach { runCatching { it.recycle() } }
 
@@ -273,6 +317,42 @@ class AutomationAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private fun dispatchTapGesture(x: Float, y: Float): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        return runCatching {
+            val path = Path().apply { moveTo(x, y) }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, 45L)
+            val gesture = GestureDescription.Builder().addStroke(stroke).build()
+            dispatchGesture(gesture, null, null)
+        }.getOrDefault(false)
+    }
+
+    private fun findByResourceId(root: AccessibilityNodeInfo, label: String): List<AccessibilityNodeInfo> {
+        val clean = label.trim().lowercase()
+        if (clean.length < 3 || clean.contains(' ')) return emptyList()
+        val matches = mutableListOf<AccessibilityNodeInfo>()
+        collectByResourceId(root, clean, matches, 0)
+        return matches
+    }
+
+    private fun collectByResourceId(
+        node: AccessibilityNodeInfo?,
+        cleanQuery: String,
+        matches: MutableList<AccessibilityNodeInfo>,
+        depth: Int
+    ) {
+        if (node == null || depth > 36 || matches.size > 10) return
+        if (node.isVisibleToUser && node.isEnabled) {
+            val resId = node.viewIdResourceName?.substringAfterLast('/')?.lowercase().orEmpty()
+            if (resId == cleanQuery || resId.contains(cleanQuery)) {
+                matches += node
+            }
+        }
+        for (index in 0 until node.childCount) {
+            collectByResourceId(node.getChild(index), cleanQuery, matches, depth + 1)
+        }
+    }
+
     private fun collapseNestedControls(nodes: List<AccessibilityNodeInfo>): List<AccessibilityNodeInfo> {
         val deduped = nodes.distinctBy { node ->
             val bounds = Rect().also(node::getBoundsInScreen)
@@ -280,10 +360,10 @@ class AutomationAccessibilityService : AccessibilityService() {
         }
         if (deduped.size <= 1) return deduped
         val rects = deduped.map { it to Rect().also(it::getBoundsInScreen) }
-        // Remove nodes that strictly wrap another matched clickable node inside the same widget.
+        // Keep the most specific inner clickable controls when an outer container also matched.
         return rects.filter { (node, rect) ->
             rects.none { (otherNode, otherRect) ->
-                otherNode !== node && otherRect.contains(rect) && otherRect != rect
+                otherNode !== node && rect.contains(otherRect) && rect != otherRect
             }
         }.map { it.first }
     }

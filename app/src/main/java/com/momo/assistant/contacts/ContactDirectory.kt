@@ -143,8 +143,9 @@ object ContactDirectory {
     fun findEmailForRecipient(context: Context, query: String): ContactLookupResult {
         val clean = query.trim()
         if (clean.isBlank()) return ContactLookupResult.NotFound
-        if (Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$").matches(clean)) {
-            return ContactLookupResult.UniqueEmail(clean, clean)
+        val inlineEmail = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").find(clean)?.value
+        if (!inlineEmail.isNullOrBlank()) {
+            return ContactLookupResult.UniqueEmail(inlineEmail, inlineEmail)
         }
         ensureLoaded(context)
         val matched = matchEntries(clean).filter { it.emails.isNotEmpty() }

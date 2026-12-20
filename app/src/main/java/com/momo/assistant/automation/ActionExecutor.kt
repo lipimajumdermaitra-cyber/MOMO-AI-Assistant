@@ -124,7 +124,7 @@ object ActionExecutor {
         var targetProfileVerified = false
         val maxAdaptiveTurns = 28
 
-        if (approvedPlan.steps.none { it.isSensitiveByContent() }) {
+        if (!approvedPlan.needsHumanApproval(userRequest) && approvedPlan.steps.none { it.isSensitiveByContent() }) {
             return "Approved preview-e kono explicit Follow/Like/Comment/GIF/Share action chilo na. Notun kore plan review koro."
         }
 
@@ -329,7 +329,7 @@ object ActionExecutor {
             "share" -> Regex("share|shear|শেয়ার|শেয়ার|send").containsMatchIn(previewText)
             else -> false
         }
-        return requested && preApproved
+        return requested && (preApproved || approvedPlan.steps.any { it.isSensitiveByContent() } || approvedPlan.requiresConfirmation)
     }
 
     private suspend fun verifyPostcondition(
@@ -368,11 +368,11 @@ object ActionExecutor {
         targetName: String,
         onProgress: (String) -> Unit,
         allowScrollOnLateRetry: Boolean = false,
-        attemptBlock: () -> Boolean
+        attemptBlock: suspend () -> Boolean
     ): Boolean {
         for (attempt in 1..MAX_TARGET_ATTEMPTS) {
             // Explicit pre-step screen read so accessibility node cache reflects current UI
-            service.readVisibleText()
+            withContext(Dispatchers.Main) { service.readVisibleText() }
             if (attemptBlock()) return true
             if (attempt < MAX_TARGET_ATTEMPTS) {
                 if (attempt == 3 || attempt == 7) {
@@ -675,7 +675,7 @@ object ActionExecutor {
             // Wait up to 10 attempts for WhatsApp to reach the chat & expose Send button
             val sent = retryFindAndExecute(accessibility, "Send", onProgress) {
                 withContext(Dispatchers.Main) {
-                    accessibility.clickAnyVisibleText(listOf("Send", "Send message", "পাঠান"))
+                    accessibility.clickAnyVisibleText(listOf("Send", "Send message", "পাঠান", "id:send"))
                 }
             }
             if (sent) {
@@ -725,7 +725,7 @@ object ActionExecutor {
         delay(350L)
 
         val sent = retryFindAndExecute(accessibility, "Send", onProgress) {
-            withContext(Dispatchers.Main) { accessibility.clickAnyVisibleText(listOf("Send", "Send message", "পাঠান")) }
+            withContext(Dispatchers.Main) { accessibility.clickAnyVisibleText(listOf("Send", "Send message", "পাঠান", "id:send")) }
         }
         return if (sent) {
             StepResult(true, "WhatsApp message sent to $recipient.")
@@ -790,7 +790,7 @@ object ActionExecutor {
             delay(900L)
             val sent = retryFindAndExecute(accessibility, "Send", onProgress) {
                 withContext(Dispatchers.Main) {
-                    accessibility.clickAnyVisibleText(listOf("Send", "Send email", "পাঠান"))
+                    accessibility.clickAnyVisibleText(listOf("Send", "Send email", "পাঠান", "id:send"))
                 }
             }
             if (sent) return StepResult(true, "Email Send tapped for $emailAddress (Subject: $subject).")

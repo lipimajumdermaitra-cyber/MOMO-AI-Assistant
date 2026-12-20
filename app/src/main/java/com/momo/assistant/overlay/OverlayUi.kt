@@ -19,8 +19,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachPointerEvent
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,10 +64,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -87,7 +85,6 @@ import com.momo.assistant.state.MessageStatus
 import com.momo.assistant.state.OverlaySize
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.sin
 
 // Clean Red + White Professional Palette
@@ -289,7 +286,6 @@ private fun MomoCharacterBadge(
 ) {
     val petSim = remember { MomoLivingPetSim() }
     val haptics = LocalHapticFeedback.current
-    val viewConfig = LocalViewConfiguration.current
     var frameTick by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(petDanceToken) {
@@ -353,71 +349,45 @@ private fun MomoCharacterBadge(
     val rotZ = petSim.tilt.v.coerceIn(-28f, 28f)
     val hopY = petSim.hopOffsetY
 
-    var lastTapUpMillis by remember { mutableLongStateOf(0L) }
-
     Box(
         modifier = Modifier
             .size((sizeDp + 24f).dp)
             .pointerInput(Unit) {
-                val slop = viewConfig.touchSlop
-                val longPressMs = viewConfig.longPressTimeoutMillis
-                awaitEachPointerEvent {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val downTime = System.currentTimeMillis()
-                    var totalDragX = 0f
-                    var totalDragY = 0f
-                    var dragged = false
-                    var longPressed = false
-
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                        val delta = change.positionChange()
-                        if (!dragged) {
-                            totalDragX += delta.x
-                            totalDragY += delta.y
-                            if (hypot(totalDragX, totalDragY) > slop) {
-                                dragged = true
-                                petSim.onDragStart()
-                                petSim.onDragDelta(totalDragX, totalDragY)
-                                onDrag(totalDragX, totalDragY)
-                                change.consume()
-                            } else if (!longPressed && System.currentTimeMillis() - downTime >= longPressMs) {
-                                longPressed = true
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                petSim.onInteraction(withHop = false, spawnSparkles = true)
-                                onOpenPanel()
-                            }
-                        } else {
-                            if (delta != Offset.Zero) {
-                                petSim.onDragDelta(delta.x, delta.y)
-                                onDrag(delta.x, delta.y)
-                            }
-                            change.consume()
-                        }
+                detectTapGestures(
+                    onTap = {
+                        petSim.onInteraction(withHop = true, spawnSparkles = true)
+                        onTap()
+                    },
+                    onDoubleTap = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        petSim.onInteraction(withHop = true, spawnSparkles = true)
+                        onOpenPanel()
+                    },
+                    onLongPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        petSim.onInteraction(withHop = false, spawnSparkles = true)
+                        onOpenPanel()
                     }
-
-                    if (dragged) {
+                )
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = {
+                        petSim.onDragStart()
+                    },
+                    onDragEnd = {
                         petSim.onDragEnd()
                         onDragEnd()
-                    } else if (!longPressed) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastTapUpMillis <= 280L) {
-                            lastTapUpMillis = 0L
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            petSim.onInteraction(withHop = true, spawnSparkles = true)
-                            onOpenPanel()
-                        } else {
-                            lastTapUpMillis = now
-                            petSim.onInteraction(withHop = true, spawnSparkles = true)
-                            onTap()
-                        }
+                    },
+                    onDragCancel = {
+                        petSim.onDragEnd()
+                    },
+                    onDrag = { change, drag ->
+                        change.consume()
+                        petSim.onDragDelta(drag.x, drag.y)
+                        onDrag(drag.x, drag.y)
                     }
-                }
+                )
             }
             .semantics {
                 contentDescription = "${activeState.contentDescription}. Tap for voice, double-tap or long-press for chat, drag to move."
