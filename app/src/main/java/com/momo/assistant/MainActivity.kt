@@ -12,14 +12,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.momo.assistant.automation.AutomationAccessibilityService
+import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.contacts.ContactDirectory
 import com.momo.assistant.data.AssistantSettings
 import com.momo.assistant.data.SecurePrefs
@@ -33,38 +35,74 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val MomoLightColors = lightColorScheme(
+    primary = Color(0xFFD92332),
+    onPrimary = Color.White,
+    secondary = Color(0xFFB91C28),
+    onSecondary = Color.White,
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF18181B),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF18181B),
+    surfaceVariant = Color(0xFFFFF5F6),
+    onSurfaceVariant = Color(0xFF52525B),
+    outline = Color(0xFFE5C4C8)
+)
+
 class MainActivity : ComponentActivity() {
     private var permissionRevision by mutableIntStateOf(0)
     private var syncedContactCount by mutableIntStateOf(0)
-    private var contactsPermissionGranted by mutableStateOf(false)
+    private var capabilities by mutableStateOf(
+        DeviceControl.CapabilityStatus(
+            overlayGranted = false,
+            accessibilityEnabled = false,
+            microphoneGranted = false,
+            contactsGranted = false,
+            phoneGranted = false,
+            storageGranted = false,
+            notificationsGranted = false
+        )
+    )
+    private var automationCount by mutableIntStateOf(0)
     private var settingsSnapshot by mutableStateOf(AssistantSettings.Snapshot())
 
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        contactsPermissionGranted = granted
-        if (granted) syncContactsNow() else Toast.makeText(this, "Contacts permission deny kora hoyeche. Momo contacts dekhte parbe na.", Toast.LENGTH_LONG).show()
+        refreshCapabilities()
+        if (granted) syncContactsNow()
+        else Toast.makeText(this, "Contacts permission deny kora hoyeche.", Toast.LENGTH_LONG).show()
+    }
+
+    private val allRuntimePermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        refreshCapabilities()
+        if (results[Manifest.permission.READ_CONTACTS] == true || ContactDirectory.hasPermission(this)) {
+            syncContactsNow()
+        }
+        val grantedCount = results.values.count { it }
+        Toast.makeText(this, "$grantedCount runtime permission(s) updated.", Toast.LENGTH_SHORT).show()
     }
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        refreshCapabilities()
         if (granted) requestNotificationsThenStart()
         else Toast.makeText(this, "Voice assistant chalate microphone permission dorkar.", Toast.LENGTH_LONG).show()
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
-        // Proceed even if denied; Android handles the foreground service notification policy gracefully.
+        refreshCapabilities()
         startAssistantService()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settingsSnapshot = AssistantSettings.load(this)
+        refreshCapabilities()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = MomoLightColors) {
                 MainScreen(
                     initialApiKey = SecurePrefs.getApiKey(this).orEmpty(),
-                    overlayGranted = Settings.canDrawOverlays(this),
-                    accessibilityEnabled = AutomationAccessibilityService.isEnabled(this),
+                    capabilities = capabilities,
+                    automationCount = automationCount,
                     permissionRevision = permissionRevision,
-                    contactsPermissionGranted = contactsPermissionGranted,
                     syncedContactCount = syncedContactCount,
                     settings = settingsSnapshot,
                     assistantRunning = OverlayUiState.isRunning,
@@ -76,8 +114,10 @@ class MainActivity : ComponentActivity() {
                     onClearKey = { SecurePrefs.clearApiKey(this) },
                     onStartAssistant = ::startAssistant,
                     onStopAssistant = ::stopAssistant,
+                    onGrantAllRuntimePermissions = ::requestAllRuntimePermissions,
                     onOpenOverlaySettings = ::openOverlaySettings,
                     onOpenAccessibilitySettings = ::openAccessibilitySettings,
+                    onOpenAllFilesSettings = ::openAllFilesSettings,
                     onSyncContacts = ::requestContactSync,
                     onSelectOverlaySize = ::updateOverlaySize,
                     onSelectCharacterStyle = ::updateCharacterStyle,
@@ -94,11 +134,30 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         settingsSnapshot = AssistantSettings.load(this)
-        contactsPermissionGranted = ContactDirectory.hasPermission(this)
-        if (!contactsPermissionGranted) ContactDirectory.clearMemory()
+        refreshCapabilities()
+        if (capabilities.contactsGranted && ContactDirectory.cachedCount() == 0) {
+            syncContactsSilently()
+        } else if (!capabilities.contactsGranted) {
+            ContactDirectory.clearMemory()
+        }
         syncedContactCount = ContactDirectory.cachedCount()
         OverlayUiState.contactsCount = syncedContactCount
         permissionRevision++
+    }
+
+    private fun refreshCapabilities() {
+        capabilities = DeviceControl.getCapabilities(this)
+        automationCount = DeviceControl.estimatedAutomationCount(this)
+    }
+
+    private fun requestAllRuntimePermissions() {
+        allRuntimePermissions.launch(DeviceControl.runtimePermissionsToRequest())
+    }
+
+    private fun openAllFilesSettings() {
+        if (!DeviceControl.openAllFilesSettings(this)) {
+            Toast.makeText(this, "Could not open All Files permission screen.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun updateOverlaySize(size: OverlaySize) {
@@ -165,13 +224,23 @@ class MainActivity : ComponentActivity() {
         syncContactsNow()
     }
 
+    private fun syncContactsSilently() {
+        lifecycleScope.launch {
+            runCatching { withContext(Dispatchers.IO) { ContactDirectory.sync(applicationContext) } }
+                .onSuccess { count ->
+                    syncedContactCount = count
+                    OverlayUiState.contactsCount = count
+                }
+        }
+    }
+
     private fun syncContactsNow() {
         lifecycleScope.launch {
             runCatching { withContext(Dispatchers.IO) { ContactDirectory.sync(applicationContext) } }
                 .onSuccess { count ->
                     syncedContactCount = count
                     OverlayUiState.contactsCount = count
-                    Toast.makeText(this@MainActivity, "$count contacts locally synced on this phone.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "$count contacts (phone & email) synced locally.", Toast.LENGTH_LONG).show()
                 }
                 .onFailure { error ->
                     Toast.makeText(this@MainActivity, "Contacts sync failed: ${error.message}", Toast.LENGTH_LONG).show()

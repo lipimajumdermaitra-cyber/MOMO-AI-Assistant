@@ -9,7 +9,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Damped harmonic spring (semi-implicit Euler) for living-pet squash, tilt & bounce. */
+/** Damped harmonic spring (semi-implicit Euler) for living-pet squash, tilt, sprout & feet physics. */
 class Spring1 {
     var v: Float = 0f
     var vel: Float = 0f
@@ -34,13 +34,13 @@ class Spring1 {
     }
 }
 
-enum class PetParticleKind { HEART, SPARKLE, ZZZ, DOT }
+enum class PetParticleKind { HEART, SPARKLE, ZZZ, DOT, NOTE }
 
 /** Zero-allocation pooled particle entry for MOMO's living pet reactions. */
 class PetParticle {
     var alive: Boolean = false
     var kind: PetParticleKind = PetParticleKind.SPARKLE
-    var x: Float = 0f // relative to center in px
+    var x: Float = 0f
     var y: Float = 0f
     var vx: Float = 0f
     var vy: Float = 0f
@@ -50,23 +50,26 @@ class PetParticle {
     var color: Color = Color.White
 }
 
-enum class PetTrick { NONE, HOP, WIGGLE, DANCE }
+enum class PetTrick { NONE, HOP, WIGGLE, DANCE, WAVE, YAWN }
 
 /**
  * AntiGem-inspired living AI pet simulation for MOMO.
- * Drives squash-and-stretch, drag tilt, shake-to-dizzy, playful idle tricks,
- * auto-nap with rising Zzzs, and pooled heart/sparkle particles without allocating per frame.
+ * Drives damped springs for squash-and-stretch, drag tilt, springy sprout antenna lag,
+ * leg swing, gravity hop, shake-to-dizzy, autonomous micro-tricks (hop/wiggle/wave/yawn),
+ * auto-nap with rising Zzzs, and pooled heart/sparkle/note particles.
  */
 class MomoLivingPetSim {
     companion object {
-        const val MAX_PARTICLES = 16
+        const val MAX_PARTICLES = 20
         const val SLEEP_AFTER_SECONDS = 55f
-        const val TRICK_MIN_DELAY = 16f
-        const val TRICK_MAX_DELAY = 32f
+        const val TRICK_MIN_DELAY = 14f
+        const val TRICK_MAX_DELAY = 28f
     }
 
     val squash = Spring1() // >0 flatter/wider, <0 thinner/taller
-    val tilt = Spring1() // degrees
+    val tilt = Spring1() // body lean degrees
+    val antenna = Spring1() // sprout/leaf spring lag degrees
+    val legs = Spring1() // dangling feet swing degrees
     val particles = Array(MAX_PARTICLES) { PetParticle() }
 
     var time: Float = 0f
@@ -83,11 +86,15 @@ class MomoLivingPetSim {
         private set
     var activeTrick: PetTrick = PetTrick.NONE
         private set
+    var waveAmount: Float = 0f
+        private set
+    var yawnAmount: Float = 0f
+        private set
     private var trickTime: Float = 0f
     private var trickDuration: Float = 0f
 
     private var lastInteraction: Float = 0f
-    private var nextTrickAt: Float = 12f
+    private var nextTrickAt: Float = 10f
     private var nextZzzAt: Float = 0f
     private var dragVx: Float = 0f
     private var shakeFlips: Float = 0f
@@ -100,25 +107,28 @@ class MomoLivingPetSim {
     fun onInteraction(withHop: Boolean = false, spawnSparkles: Boolean = false) {
         val wasSleeping = sleeping
         sleeping = false
+        yawnAmount = 0f
         lastInteraction = time
         nextTrickAt = time + randRange(TRICK_MIN_DELAY, TRICK_MAX_DELAY)
         if (wasSleeping || withHop) {
             hop(210f)
             squash.impulse(-3.2f)
+            antenna.impulse(280f)
         }
         if (wasSleeping || spawnSparkles) {
-            spawnBurst(PetParticleKind.SPARKLE, count = 4, color = Color(0xFF75E3D9))
+            spawnBurst(PetParticleKind.SPARKLE, count = 4, color = Color(0xFFD92332))
         }
     }
 
     fun onDragStart() {
         held = true
         onInteraction(withHop = false, spawnSparkles = false)
-        squash.impulse(-1.8f)
+        squash.impulse(-2.0f)
+        antenna.impulse(-160f)
     }
 
     fun onDragDelta(dx: Float, dy: Float) {
-        dragVx = dragVx * 0.6f + dx * 28f
+        dragVx = dragVx * 0.58f + dx * 30f
         val sign = when {
             dx > 7f -> 1
             dx < -7f -> -1
@@ -128,11 +138,12 @@ class MomoLivingPetSim {
             if (lastDragSign != 0) shakeFlips += 1f
             lastDragSign = sign
         }
-        if (shakeFlips >= 4.5f) {
-            dizzyUntil = time + 2.4f
+        if (shakeFlips >= 4.2f) {
+            dizzyUntil = time + 2.5f
             shakeFlips = 0f
-            squash.impulse(3.5f)
-            spawnBurst(PetParticleKind.DOT, count = 5, color = Color(0xFFFFD68A))
+            squash.impulse(3.6f)
+            antenna.impulse(420f)
+            spawnBurst(PetParticleKind.DOT, count = 5, color = Color(0xFFF59E0B))
         }
     }
 
@@ -140,13 +151,15 @@ class MomoLivingPetSim {
         held = false
         lastDragSign = 0
         lastInteraction = time
-        squash.impulse(2.4f) // cute squish on drop
+        squash.impulse(2.6f)
+        antenna.impulse(-dragVx * 0.25f)
     }
 
-    fun hop(speed: Float = 190f) {
+    fun hop(speed: Float = 195f) {
         if (hopOffsetY >= -1f && hopVel >= 0f) {
             hopVel = -speed
             squash.impulse(-2.8f)
+            antenna.impulse(210f)
         }
     }
 
@@ -154,9 +167,10 @@ class MomoLivingPetSim {
         onInteraction(withHop = true, spawnSparkles = false)
         activeTrick = PetTrick.DANCE
         trickTime = 0f
-        trickDuration = 1.6f
-        spawnBurst(PetParticleKind.HEART, count = 4, color = Color(0xFFFF88B5))
-        spawnBurst(PetParticleKind.SPARKLE, count = 3, color = Color(0xFF75E3D9))
+        trickDuration = 2.0f
+        spawnBurst(PetParticleKind.HEART, count = 5, color = Color(0xFFFF4D5A))
+        spawnBurst(PetParticleKind.NOTE, count = 3, color = Color(0xFFD92332))
+        spawnBurst(PetParticleKind.SPARKLE, count = 3, color = Color(0xFFF59E0B))
     }
 
     fun step(
@@ -168,7 +182,6 @@ class MomoLivingPetSim {
         val dt = dtRaw.coerceIn(0.001f, 0.05f)
         time += dt
 
-        // React to real state/emotion transitions
         if (assistantState != lastState) {
             val prev = lastState
             lastState = assistantState
@@ -177,8 +190,9 @@ class MomoLivingPetSim {
             } else if (assistantState == AssistantState.ERROR && prev != AssistantState.ERROR) {
                 sleeping = false
                 lastInteraction = time
-                tilt.impulse(220f)
+                tilt.impulse(240f)
                 squash.impulse(2.8f)
+                antenna.impulse(-320f)
             }
         }
         if (emotion != lastEmotion) {
@@ -186,63 +200,91 @@ class MomoLivingPetSim {
             if (emotion == "cheering" || emotion == "love") {
                 celebrate()
             } else if (emotion == "laughing" && !sleeping) {
-                hop(160f)
-                spawnBurst(PetParticleKind.SPARKLE, count = 3, color = Color(0xFFFFD68A))
+                hop(165f)
+                spawnBurst(PetParticleKind.SPARKLE, count = 3, color = Color(0xFFF59E0B))
             }
         }
 
         if (reducedMotion) {
             squash.reset()
             tilt.reset()
+            antenna.reset()
+            legs.reset()
             hopOffsetY = 0f
             hopVel = 0f
+            waveAmount = 0f
+            yawnAmount = 0f
             activeTrick = PetTrick.NONE
             return
         }
 
-        // Decay drag velocity & shake detector
         dragVx *= max(0f, 1f - dt * 10f)
         shakeFlips = max(0f, shakeFlips - dt * 1.4f)
 
         // Gravity hop physics
         if (hopOffsetY < 0f || hopVel != 0f) {
-            hopVel += 1150f * dt
+            hopVel += 1180f * dt
             hopOffsetY += hopVel * dt
             if (hopOffsetY >= 0f) {
-                if (hopVel > 90f) squash.impulse(min(hopVel / 85f, 3.6f))
+                if (hopVel > 90f) {
+                    squash.impulse(min(hopVel / 82f, 3.8f))
+                    antenna.impulse(min(hopVel * 0.8f, 260f))
+                }
                 hopOffsetY = 0f
                 hopVel = 0f
             }
         }
 
         // Active trick progression
+        waveAmount = 0f
+        yawnAmount = 0f
         if (activeTrick != PetTrick.NONE) {
             trickTime += dt
+            val p = (trickTime / max(trickDuration, 0.01f)).coerceIn(0f, 1f)
             if (trickTime >= trickDuration) {
                 activeTrick = PetTrick.NONE
-            } else if (activeTrick == PetTrick.HOP && trickTime > 0.35f && hopOffsetY == 0f) {
-                hop(150f)
+            } else {
+                when (activeTrick) {
+                    PetTrick.HOP -> if (trickTime > 0.35f && hopOffsetY == 0f) hop(155f)
+                    PetTrick.DANCE -> {
+                        waveAmount = sin(trickTime * 11f) * 0.5f + 0.5f
+                        if (hopOffsetY == 0f && (trickTime * 2.5f).toInt() % 2 == 0) hop(135f)
+                    }
+                    PetTrick.WAVE -> waveAmount = sin(p * 3.14159f)
+                    PetTrick.YAWN -> yawnAmount = sin(p * 3.14159f)
+                    else -> Unit
+                }
             }
         }
 
-        // Tilt & squash spring targets
+        // Damped springs (AntiGem PetSim feel: body lean, springy antenna lag, dangling legs)
         val tiltTarget = when {
-            held -> (dragVx * 0.045f).coerceIn(-24f, 24f)
+            held -> (dragVx * 0.052f).coerceIn(-28f, 28f)
             isDizzy -> sin(time * 22f) * 16f
-            activeTrick == PetTrick.DANCE -> sin(trickTime * 11f) * 13f
-            activeTrick == PetTrick.WIGGLE -> sin(trickTime * 16f) * 10f
+            activeTrick == PetTrick.DANCE -> sin(trickTime * 11f) * 15f
+            activeTrick == PetTrick.WIGGLE -> sin(trickTime * 16f) * 11f
             sleeping -> sin(time * 1.2f) * 3f
             else -> 0f
         }
-        tilt.step(tiltTarget, stiffness = 170f, damping = 12f, dt = dt)
+        tilt.step(tiltTarget, stiffness = 165f, damping = 11f, dt = dt)
+
+        val antennaTarget = when {
+            held -> (-dragVx * 0.065f).coerceIn(-36f, 36f)
+            activeTrick == PetTrick.DANCE -> -sin(trickTime * 11f) * 22f
+            else -> sin(time * 2.6f) * 7f
+        }
+        antenna.step(antennaTarget, stiffness = 95f, damping = 5.2f, dt = dt)
+
+        val legsTarget = if (held) (dragVx * 0.08f).coerceIn(-40f, 40f) else 0f
+        legs.step(legsTarget, stiffness = 115f, damping = 6.2f, dt = dt)
 
         val breathTarget = when {
             sleeping -> sin(time * 1.4f) * 0.032f
-            assistantState == AssistantState.SPEAKING -> sin(time * 14f) * 0.045f
-            assistantState == AssistantState.LISTENING -> sin(time * 6f) * 0.025f
-            else -> sin(time * 2.4f) * 0.022f
+            assistantState == AssistantState.SPEAKING -> sin(time * 14f) * 0.048f
+            assistantState == AssistantState.LISTENING -> sin(time * 6f) * 0.028f
+            else -> sin(time * 2.5f) * 0.022f
         }
-        squash.step(breathTarget, stiffness = 260f, damping = 14f, dt = dt)
+        squash.step(breathTarget, stiffness = 260f, damping = 13.5f, dt = dt)
 
         // Idle autonomous behavior (nap or playful micro-trick)
         val canIdle = !held && !assistantState.isActiveVoiceOrAi && assistantState != AssistantState.ERROR
@@ -254,10 +296,10 @@ class MomoLivingPetSim {
                 nextZzzAt = time + 0.5f
             } else if (sleeping && time >= nextZzzAt) {
                 spawnZzz()
-                nextZzzAt = time + 2.1f
+                nextZzzAt = time + 2.0f
             } else if (!sleeping && activeTrick == PetTrick.NONE && time >= nextTrickAt) {
                 nextTrickAt = time + randRange(TRICK_MIN_DELAY, TRICK_MAX_DELAY)
-                when (Random.nextInt(3)) {
+                when (Random.nextInt(4)) {
                     0 -> {
                         activeTrick = PetTrick.HOP
                         trickTime = 0f
@@ -268,17 +310,23 @@ class MomoLivingPetSim {
                         activeTrick = PetTrick.WIGGLE
                         trickTime = 0f
                         trickDuration = 0.9f
-                        spawnBurst(PetParticleKind.SPARKLE, count = 2, color = Color(0xFF75E3D9))
+                        spawnBurst(PetParticleKind.SPARKLE, count = 2, color = Color(0xFFD92332))
+                    }
+                    2 -> {
+                        activeTrick = PetTrick.WAVE
+                        trickTime = 0f
+                        trickDuration = 1.2f
+                        spawnBurst(PetParticleKind.HEART, count = 2, color = Color(0xFFFF4D5A))
                     }
                     else -> {
-                        spawnBurst(PetParticleKind.HEART, count = 2, color = Color(0xFFFF88B5))
-                        squash.impulse(-1.5f)
+                        activeTrick = PetTrick.YAWN
+                        trickTime = 0f
+                        trickDuration = 1.1f
                     }
                 }
             }
         }
 
-        // Update pooled particles
         for (p in particles) {
             if (!p.alive) continue
             p.age += dt
@@ -288,8 +336,8 @@ class MomoLivingPetSim {
             }
             p.x += p.vx * dt
             p.y += p.vy * dt
-            if (p.kind == PetParticleKind.ZZZ) {
-                p.vx = sin(p.age * 3f) * 10f
+            if (p.kind == PetParticleKind.ZZZ || p.kind == PetParticleKind.NOTE) {
+                p.vx = sin(p.age * 3.5f) * 12f
             } else {
                 p.vx *= max(0f, 1f - dt * 1.6f)
             }
@@ -307,7 +355,7 @@ class MomoLivingPetSim {
         p.age = 0f
         p.maxAge = 2.2f
         p.size = 11f
-        p.color = Color(0xFFA8C7FA)
+        p.color = Color(0xFF94A3B8)
     }
 
     fun spawnBurst(kind: PetParticleKind, count: Int, color: Color) {
@@ -315,7 +363,7 @@ class MomoLivingPetSim {
         for (p in particles) {
             if (p.alive) continue
             val angle = randRange(0f, 6.28318f)
-            val speed = randRange(24f, 56f)
+            val speed = randRange(24f, 58f)
             p.alive = true
             p.kind = kind
             p.x = cos(angle) * 10f
@@ -323,7 +371,7 @@ class MomoLivingPetSim {
             p.vx = cos(angle) * speed * 0.7f
             p.vy = -abs(sin(angle) * speed) - 22f
             p.age = 0f
-            p.maxAge = randRange(0.75f, 1.35f)
+            p.maxAge = randRange(0.8f, 1.4f)
             p.size = randRange(5f, 8.5f)
             p.color = color
             spawned++

@@ -60,8 +60,12 @@ class AssistantOverlayService : Service() {
     private var overlayOwner: OverlayLifecycleOwner? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var speechRecognizer: SpeechRecognizer? = null
+    private var recognizerSessionActive = false
+    private var speechStartJob: Job? = null
+    private var speechLanguageOverride: String? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsWatchdogJob: Job? = null
     private var sfxPlayer: MomoSfxPlayer? = null
     private var activeRequestJob: Job? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -105,13 +109,13 @@ class AssistantOverlayService : Service() {
             }
             ACTION_RELOAD_SETTINGS -> {
                 settings = AssistantSettings.load(this)
+                speechLanguageOverride = null
                 applySettingsToUi()
                 sfxPlayer?.enabled = settings.sfxEnabled
                 applyTtsSettings()
                 clampCurrentOverlayIntoBounds()
             }
         }
-        // Overlay is created once in onCreate(); repeated start requests must not create a second one.
         return START_NOT_STICKY
     }
 
@@ -130,6 +134,9 @@ class AssistantOverlayService : Service() {
         OverlayUiState.listening = next == AssistantState.LISTENING
         OverlayUiState.busy = next == AssistantState.THINKING
         OverlayUiState.speaking = next == AssistantState.SPEAKING
+        if (next != AssistantState.LISTENING) {
+            OverlayUiState.micLevel = 0f
+        }
     }
 
     private fun initTextToSpeech() {
@@ -156,6 +163,7 @@ class AssistantOverlayService : Service() {
 
                 override fun onError(utteranceId: String?) {
                     scope.launch {
+                        ttsWatchdogJob?.cancel()
                         abandonAudioFocus()
                         if (OverlayUiState.assistantState == AssistantState.SPEAKING) {
                             setAssistantState(AssistantState.IDLE)
@@ -166,6 +174,7 @@ class AssistantOverlayService : Service() {
 
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
                     scope.launch {
+                        ttsWatchdogJob?.cancel()
                         abandonAudioFocus()
                         if (OverlayUiState.assistantState == AssistantState.SPEAKING) {
                             setAssistantState(AssistantState.IDLE)
@@ -175,6 +184,7 @@ class AssistantOverlayService : Service() {
 
                 override fun onDone(utteranceId: String?) {
                     scope.launch {
+                        ttsWatchdogJob?.cancel()
                         abandonAudioFocus()
                         if (OverlayUiState.assistantState == AssistantState.SPEAKING) {
                             setAssistantState(AssistantState.IDLE)
@@ -253,7 +263,7 @@ class AssistantOverlayService : Service() {
             .setContentTitle("Momo AI is active")
             .setContentText(
                 if (wakePhraseEnabled) "Wake phrase enabled: listening for Hello Momo."
-                else "Tap Momo for voice. Tap Chat chip for messages."
+                else "Tap Momo for voice • Hold or double-tap for chat."
             )
             .setContentIntent(openApp)
             .addAction(Notification.Action.Builder(null, "Stop Momo", stopIntent).build())
@@ -282,17 +292,18 @@ class AssistantOverlayService : Service() {
             return
         }
         val (usableW, usableH, origin) = usableBounds()
-        val approxW = (settings.overlaySize.sizeDp * resources.displayMetrics.density * 1.9f).toInt()
+        val approxW = (settings.overlaySize.sizeDp * resources.displayMetrics.density * 1.4f).toInt()
         val approxH = (settings.overlaySize.sizeDp * resources.displayMetrics.density * 1.3f).toInt()
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // TOP|START so x/y are plain pixel offsets from the top-left corner and drag can be clamped.
             gravity = Gravity.TOP or Gravity.START
             x = origin.first + ((usableW - approxW).coerceAtLeast(0) * settings.overlayXRatio).toInt()
             y = origin.second + ((usableH - approxH).coerceAtLeast(0) * settings.overlayYRatio).toInt()
@@ -300,10 +311,10 @@ class AssistantOverlayService : Service() {
 
         val owner = OverlayLifecycleOwner()
         val view = ComposeView(this).apply {
-            // 1) Owners first (fixes ViewTreeLifecycleOwner / SavedStateRegistryOwner / ViewModelStoreOwner crashes).
+            // 1) Owners first (preserves ViewTreeLifecycleOwner / SavedStateRegistryOwner / ViewModelStoreOwner bridge).
             owner.installOn(this)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            // 2) Then content.
+            // 2) Content.
             setContent {
                 MomoOverlayContent(
                     onSend = ::handleInput,
@@ -323,7 +334,7 @@ class AssistantOverlayService : Service() {
                 )
             }
         }
-        // 3) Lifecycle must be STARTED/RESUMED before the view attaches so Compose's recomposer runs.
+        // 3) Start lifecycle BEFORE WindowManager.addView.
         owner.start()
         try {
             windowManager.addView(view, params)
@@ -395,6 +406,8 @@ class AssistantOverlayService : Service() {
     }
 
     private fun stopSpeaking() {
+        ttsWatchdogJob?.cancel()
+        ttsWatchdogJob = null
         runCatching { textToSpeech?.stop() }
         abandonAudioFocus()
         if (OverlayUiState.assistantState == AssistantState.SPEAKING) {
@@ -428,36 +441,65 @@ class AssistantOverlayService : Service() {
         speechRecognizer = recognizerInstance.also { recognizer ->
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: android.os.Bundle?) {
+                    recognizerSessionActive = true
                     lastPartialSpeech = ""
+                    OverlayUiState.micLevel = 0.1f
                     setAssistantState(AssistantState.LISTENING)
                     OverlayUiState.emotion = if (listeningForWakePhrase) "sleepy" else "wink"
-                    OverlayUiState.message = if (listeningForWakePhrase) "Wake phrase mode on. Say ‘Hello Momo’." else "Bolo, ami shunchi…"
+                    OverlayUiState.message = if (listeningForWakePhrase) "Wake mode ON — say ‘Hello Momo’" else "Listening… bolo"
                 }
 
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBeginningOfSpeech() {
+                    OverlayUiState.micLevel = 0.35f
+                }
+
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (OverlayUiState.assistantState == AssistantState.LISTENING) {
+                        OverlayUiState.micLevel = ((rmsdB + 2f) / 10f).coerceIn(0.05f, 1f)
+                    }
+                }
+
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
+
                 override fun onEndOfSpeech() {
+                    recognizerSessionActive = false
+                    OverlayUiState.micLevel = 0f
                     if (!listeningForWakePhrase && OverlayUiState.assistantState == AssistantState.LISTENING) {
                         OverlayUiState.message = "Processing voice…"
                     }
                 }
 
                 override fun onError(error: Int) {
-                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                        runCatching { speechRecognizer?.cancel() }
-                    }
-                    if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                        error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
-                        error == SpeechRecognizer.ERROR_CLIENT
+                    recognizerSessionActive = false
+                    OverlayUiState.micLevel = 0f
+
+                    // Auto-fallback from unsupported Bengali/Hindi voice pack to en-IN once so voice works seamlessly.
+                    if ((error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) &&
+                        speechLanguageOverride == null &&
+                        settings.voiceLanguage != VoiceLanguage.ENGLISH
                     ) {
+                        speechLanguageOverride = VoiceLanguage.ENGLISH.tag
+                        rebuildSpeechRecognizer()
+                        if (!wakePhraseEnabled) {
+                            OverlayUiState.message = "Switching voice recognizer to English fallback…"
+                            scope.launch {
+                                delay(200L)
+                                startCommandListening()
+                            }
+                            return
+                        }
+                    }
+
+                    if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
                         rebuildSpeechRecognizer()
                     }
+
                     if (wakePhraseEnabled) {
                         setAssistantState(AssistantState.IDLE)
                         if (awaitingWakeCommand) {
                             awaitingWakeCommand = false
-                            OverlayUiState.message = "Command ta clear shona jayni. Wake phrase abar try korchi."
+                            OverlayUiState.message = "Command ta clear shona jayni. Wake mode ready."
                         }
                         scheduleWakePhraseRestart()
                     } else {
@@ -479,11 +521,11 @@ class AssistantOverlayService : Service() {
                             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                                 "Voice-er jonno internet check koro ba type koro."
                             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                                "Ei language pack phone-e nei. Settings-e English/System Default try koro."
+                                "Voice language pack missing. Customize Momo-te English/System Default select koro."
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
                                 "Microphone permission allow koro."
                             SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
-                                "Mic busy chilo. Abar tap koro."
+                                "Mic busy chilo. Ekhon abar tap koro."
                             else -> "Voice clear shona jayni (code $error). Abar bolo ba type koro."
                         }
                         sfxPlayer?.play(MomoSfxPlayer.Cue.VOICE_ERROR)
@@ -491,6 +533,8 @@ class AssistantOverlayService : Service() {
                 }
 
                 override fun onResults(results: android.os.Bundle?) {
+                    recognizerSessionActive = false
+                    OverlayUiState.micLevel = 0f
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull().orEmpty().trim()
                         .ifBlank { lastPartialSpeech.trim() }
@@ -528,6 +572,7 @@ class AssistantOverlayService : Service() {
     }
 
     private fun rebuildSpeechRecognizer() {
+        recognizerSessionActive = false
         android.os.Handler(mainLooper).post {
             if (overlayView == null) return@post
             runCatching { speechRecognizer?.destroy() }
@@ -538,7 +583,11 @@ class AssistantOverlayService : Service() {
 
     private fun toggleListening() {
         stopSpeaking()
+        if (OverlayUiState.busy) {
+            cancelActiveRequest()
+        }
         if (OverlayUiState.listening && !listeningForWakePhrase) {
+            recognizerSessionActive = false
             speechRecognizer?.stopListening()
             setAssistantState(AssistantState.IDLE)
             sfxPlayer?.play(MomoSfxPlayer.Cue.VOICE_STOP)
@@ -549,13 +598,15 @@ class AssistantOverlayService : Service() {
             listeningForWakePhrase = false
             awaitingWakeCommand = false
             OverlayUiState.wakePhraseEnabled = false
-            speechRecognizer?.cancel()
+            runCatching { speechRecognizer?.cancel() }
+            recognizerSessionActive = false
             updateForegroundNotification()
         }
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             setAssistantState(AssistantState.ERROR)
-            OverlayUiState.message = "Microphone permission app settings theke allow korte hobe."
+            OverlayUiState.message = "Microphone permission allow korte hobe."
             OverlayUiState.panelExpanded = true
+            setOverlayFocusable(true)
             sfxPlayer?.play(MomoSfxPlayer.Cue.ERROR)
             return
         }
@@ -568,9 +619,10 @@ class AssistantOverlayService : Service() {
             listeningForWakePhrase = false
             awaitingWakeCommand = false
             OverlayUiState.wakePhraseEnabled = false
-            speechRecognizer?.cancel()
+            runCatching { speechRecognizer?.cancel() }
+            recognizerSessionActive = false
             setAssistantState(AssistantState.IDLE)
-            OverlayUiState.message = "Hello Momo wake phrase off. Mic ekhon continuously shunchhe na."
+            OverlayUiState.message = "Wake mode OFF."
             OverlayUiState.emotion = "happy"
             updateForegroundNotification()
             sfxPlayer?.play(MomoSfxPlayer.Cue.VOICE_STOP)
@@ -587,7 +639,7 @@ class AssistantOverlayService : Service() {
         wakePhraseEnabled = true
         awaitingWakeCommand = false
         OverlayUiState.wakePhraseEnabled = true
-        OverlayUiState.message = "Experimental wake mode ON. Mic continuously phrase shunbe; notification/mic indicator visible thakbe."
+        OverlayUiState.message = "Wake mode ON — say ‘Hello Momo’."
         OverlayUiState.emotion = "sleepy"
         updateForegroundNotification()
         startWakePhraseListening()
@@ -596,18 +648,16 @@ class AssistantOverlayService : Service() {
     private fun buildRecognizerIntent(
         partialResults: Boolean,
         maxResults: Int,
-        silenceMs: Long = 1800L,
-        preferOffline: Boolean = false
+        silenceMs: Long = 3000L
     ): Intent {
-        val langTag = settings.voiceLanguage.takeIf { it != VoiceLanguage.SYSTEM_DEFAULT }?.tag
+        val langTag = speechLanguageOverride
+            ?: settings.voiceLanguage.takeIf { it != VoiceLanguage.SYSTEM_DEFAULT }?.tag
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             if (!langTag.isNullOrBlank()) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
-            }
-            if (preferOffline) {
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
             }
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partialResults)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, maxResults)
@@ -618,36 +668,52 @@ class AssistantOverlayService : Service() {
 
     private fun startWakePhraseListening() {
         if (!wakePhraseEnabled || OverlayUiState.busy || OverlayUiState.pendingPlan != null) return
-        val recognizer = speechRecognizer ?: run { createSpeechRecognizer(); speechRecognizer } ?: return
-        listeningForWakePhrase = true
-        setAssistantState(AssistantState.LISTENING)
-        runCatching {
-            recognizer.cancel()
-            recognizer.startListening(buildRecognizerIntent(partialResults = false, maxResults = 2, silenceMs = 2500L, preferOffline = false))
-        }
-            .onFailure {
+        speechStartJob?.cancel()
+        speechStartJob = scope.launch {
+            if (recognizerSessionActive) {
+                runCatching { speechRecognizer?.cancel() }
+                recognizerSessionActive = false
+                delay(150L)
+            }
+            val recognizer = speechRecognizer ?: run { createSpeechRecognizer(); speechRecognizer } ?: return@launch
+            listeningForWakePhrase = true
+            setAssistantState(AssistantState.LISTENING)
+            runCatching {
+                recognizerSessionActive = true
+                recognizer.startListening(buildRecognizerIntent(partialResults = false, maxResults = 2, silenceMs = 2600L))
+            }.onFailure {
+                recognizerSessionActive = false
                 listeningForWakePhrase = false
                 setAssistantState(AssistantState.ERROR)
-                OverlayUiState.message = "Wake phrase listener start hoyni: ${it.message}. Tap-to-talk use koro."
+                OverlayUiState.message = "Wake phrase start hoyni: ${it.message}."
             }
+        }
     }
 
     private fun startCommandListening() {
-        val recognizer = speechRecognizer ?: run { createSpeechRecognizer(); speechRecognizer } ?: return
-        listeningForWakePhrase = false
-        lastPartialSpeech = ""
-        setAssistantState(AssistantState.LISTENING)
-        OverlayUiState.emotion = "wink"
-        OverlayUiState.message = "Ji, ami shunchi. Ebar tomar command bolo…"
-        runCatching {
-            recognizer.cancel()
-            recognizer.startListening(buildRecognizerIntent(partialResults = true, maxResults = 3, silenceMs = 1800L, preferOffline = false))
-        }
-            .onFailure {
+        speechStartJob?.cancel()
+        speechStartJob = scope.launch {
+            if (recognizerSessionActive) {
+                runCatching { speechRecognizer?.cancel() }
+                recognizerSessionActive = false
+                delay(150L)
+            }
+            val recognizer = speechRecognizer ?: run { createSpeechRecognizer(); speechRecognizer } ?: return@launch
+            listeningForWakePhrase = false
+            lastPartialSpeech = ""
+            setAssistantState(AssistantState.LISTENING)
+            OverlayUiState.emotion = "wink"
+            OverlayUiState.message = "Listening… bolo"
+            runCatching {
+                recognizerSessionActive = true
+                recognizer.startListening(buildRecognizerIntent(partialResults = true, maxResults = 3, silenceMs = 3000L))
+            }.onFailure {
+                recognizerSessionActive = false
                 setAssistantState(AssistantState.ERROR)
                 OverlayUiState.message = "Command mic start hoyni: ${it.message}"
                 if (wakePhraseEnabled) scheduleWakePhraseRestart()
             }
+        }
     }
 
     private fun handleWakePhraseResult(spoken: String) {
@@ -694,7 +760,6 @@ class AssistantOverlayService : Service() {
         }
     }
 
-    /** Capture is triggered only by the user pressing the Screen button in the floating UI. */
     private fun analyzeCurrentScreen() {
         if (OverlayUiState.busy) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -710,21 +775,20 @@ class AssistantOverlayService : Service() {
         }
         setAssistantState(AssistantState.THINKING)
         OverlayUiState.emotion = "deep_thinking"
-        OverlayUiState.message = "Current screen analyze korchi…"
+        OverlayUiState.message = "Reading screen…"
         val pendingId = OverlayUiState.addMessage(MessageRole.ASSISTANT, "Analyzing current screen…", MessageStatus.SENDING)
         activeRequestJob?.cancel()
         activeRequestJob = scope.launch {
             val currentView = overlayView
             try {
                 currentView?.visibility = View.INVISIBLE
-                delay(220L)
+                delay(200L)
                 val screenshot = accessibility.captureScreenJpeg()
-                    ?: throw IllegalStateException("Android screenshot capture fail koreche. Phone/OS capability check koro.")
+                    ?: throw IllegalStateException("Android screenshot capture fail koreche.")
                 val visibleText = accessibility.readVisibleText()
                 val plan = GeminiClient.createPlan(
                     applicationContext,
-                    "Analyze the current phone screen. Describe the visible app, important text, and available controls. " +
-                        "Do not perform any actions; return an empty steps array.",
+                    "Analyze the current phone screen clearly and concisely. Describe the app, visible content, and available actions.",
                     visibleText,
                     screenshot
                 )
@@ -757,12 +821,17 @@ class AssistantOverlayService : Service() {
 
     private fun handleInput(input: String) {
         val text = input.trim()
-        if (text.isBlank() || OverlayUiState.busy) return
+        if (text.isBlank()) return
+        if (OverlayUiState.busy) {
+            activeRequestJob?.cancel()
+            activeRequestJob = null
+        }
         stopSpeaking()
         OverlayUiState.input = ""
         OverlayUiState.pendingPlan = null
         pendingUserRequest = null
         OverlayUiState.addMessage(MessageRole.USER, text)
+
         if (Regex("\\b(dance|nach|naach)\\b|নাচ", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
             OverlayUiState.triggerPetDance()
             OverlayUiState.emotion = "cheering"
@@ -773,13 +842,23 @@ class AssistantOverlayService : Service() {
             speak(reply)
             return
         }
+        if (Regex("\\b(jump|hop)\\b|লাফাও", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            OverlayUiState.triggerPetHop()
+            OverlayUiState.emotion = "happy"
+            val reply = "Boing! (ﾉ^ヮ^)ﾉ*:・ﾟ✧"
+            OverlayUiState.message = reply
+            OverlayUiState.addMessage(MessageRole.ASSISTANT, reply, MessageStatus.COMPLETED)
+            sfxPlayer?.play(MomoSfxPlayer.Cue.SUCCESS)
+            speak(reply)
+            return
+        }
+
         val pendingReplyId = OverlayUiState.addMessage(MessageRole.ASSISTANT, "Thinking…", MessageStatus.SENDING)
         sfxPlayer?.play(MomoSfxPlayer.Cue.SENT)
 
         setAssistantState(AssistantState.THINKING)
         OverlayUiState.emotion = "deep_thinking"
-        OverlayUiState.message = "Bujhe nichhi…"
-        activeRequestJob?.cancel()
+        OverlayUiState.message = "Thinking…"
         activeRequestJob = scope.launch {
             try {
                 val screenText = if (needsScreenContext(text)) {
@@ -787,7 +866,7 @@ class AssistantOverlayService : Service() {
                 } else ""
                 val contactContext = ContactDirectory.contextForRequest(applicationContext, text)
                 OverlayUiState.contactsCount = ContactDirectory.cachedCount()
-                val contextHistory = (recentConversation.takeLast(6) + listOf(contactContext).filter { it.isNotBlank() }).joinToString("\n")
+                val contextHistory = (recentConversation.takeLast(12) + listOf(contactContext).filter { it.isNotBlank() }).joinToString("\n")
                 val plan = GeminiClient.createPlan(
                     applicationContext,
                     text,
@@ -797,6 +876,7 @@ class AssistantOverlayService : Service() {
                 rememberTurn("User: $text")
                 rememberTurn("Momo: ${plan.reply}")
                 OverlayUiState.emotion = plan.emotion
+
                 if (plan.steps.isEmpty()) {
                     OverlayUiState.message = plan.reply
                     OverlayUiState.updateMessage(pendingReplyId, plan.reply, MessageStatus.COMPLETED)
@@ -805,15 +885,13 @@ class AssistantOverlayService : Service() {
                 } else if (plan.needsHumanApproval(text)) {
                     OverlayUiState.pendingPlan = plan
                     OverlayUiState.panelExpanded = true
+                    setOverlayFocusable(true)
                     pendingUserRequest = text
-                    val instagramNotice = if (Regex("insta(gram)?", RegexOption.IGNORE_CASE).containsMatchIn(text) &&
-                        Regex("follow|like|comment|share|shear|reel|ফলো|লাইক|কমেন্ট|শেয়ার|শেয়ার", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
-                        " Instagram foreground-e thakle workflow checkpoint-er screenshot Gemini-te pathano hobe (save kora hobe na)."
-                    } else ""
-                    val fullMsg = plan.reply + "\n\nEta sensitive action. Prottek step check kore Confirm tap koro." + instagramNotice
+                    val fullMsg = plan.reply + "\n\nReview steps below & tap Confirm."
                     OverlayUiState.message = fullMsg
                     OverlayUiState.updateMessage(pendingReplyId, fullMsg, MessageStatus.COMPLETED)
-                    speak("Action ready. Review kore Confirm tap koro.")
+                    setAssistantState(AssistantState.IDLE)
+                    speak(plan.reply)
                 } else {
                     OverlayUiState.updateMessage(pendingReplyId, plan.reply, MessageStatus.COMPLETED)
                     executePlan(plan, humanApproved = false, originalRequest = text)
@@ -840,11 +918,11 @@ class AssistantOverlayService : Service() {
 
     private fun needsScreenContext(request: String): Boolean {
         val uiIntent = Regex(
-            "\\b(open|launch|search|find|tap|click|press|type|write|send|follow|like|comment|share|scroll|read|screen|profile|reel|chat|message|play)\\b",
+            "\\b(open|launch|search|find|tap|click|cluck|press|type|write|send|sent|follow|like|comment|gif|share|scroll|read|screen|profile|reel|chat|message|email|mail|call|play|this|that|here)\\b",
             RegexOption.IGNORE_CASE
         )
         val appNames = Regex(
-            "\\b(instagram|whatsapp|youtube|spotify|chrome|browser|gmail|telegram|facebook|messenger|maps)\\b",
+            "\\b(instagram|insta|whatsapp|youtube|spotify|chrome|browser|gmail|telegram|facebook|messenger|maps)\\b",
             RegexOption.IGNORE_CASE
         )
         return uiIntent.containsMatchIn(request) || appNames.containsMatchIn(request)
@@ -855,7 +933,7 @@ class AssistantOverlayService : Service() {
         pendingUserRequest = null
         OverlayUiState.pendingPlan = null
         OverlayUiState.clearMessages()
-        OverlayUiState.message = "Recent conversation context cleared."
+        OverlayUiState.message = "Conversation cleared."
         OverlayUiState.emotion = "happy"
         setAssistantState(AssistantState.IDLE)
         sfxPlayer?.play(MomoSfxPlayer.Cue.CLICK)
@@ -864,19 +942,11 @@ class AssistantOverlayService : Service() {
     private fun confirmPendingPlan() {
         val plan = OverlayUiState.pendingPlan ?: return
         val age = System.currentTimeMillis() - plan.createdAtMillis
-        if (age > 90_000L) {
+        if (age > 300_000L) {
             OverlayUiState.pendingPlan = null
             pendingUserRequest = null
-            OverlayUiState.message = "Plan-er 90 second expiry hoye geche. Request ta notun kore dao."
+            OverlayUiState.message = "Plan expired (5 min). Please ask again."
             OverlayUiState.emotion = "thinking"
-            return
-        }
-        val currentScreenText = AutomationAccessibilityService.instance?.readVisibleText().orEmpty()
-        if (plan.screenFingerprint != 0 && currentScreenText.hashCode() != plan.screenFingerprint) {
-            OverlayUiState.pendingPlan = null
-            pendingUserRequest = null
-            OverlayUiState.message = "Review-er por screen change hoyeche. Safety-r jonno plan cancel korlam."
-            OverlayUiState.emotion = "angry"
             return
         }
         val originalRequest = pendingUserRequest.orEmpty()
@@ -909,7 +979,7 @@ class AssistantOverlayService : Service() {
         OverlayUiState.pendingPlan = null
         pendingUserRequest = null
         OverlayUiState.emotion = "happy"
-        OverlayUiState.message = "Thik ache, action cancel kore dilam."
+        OverlayUiState.message = "Action cancelled."
         OverlayUiState.addMessage(MessageRole.SYSTEM, "Action cancelled.")
         setAssistantState(AssistantState.IDLE)
         sfxPlayer?.play(MomoSfxPlayer.Cue.VOICE_STOP)
@@ -921,21 +991,32 @@ class AssistantOverlayService : Service() {
         humanApproved: Boolean,
         originalRequest: String = ""
     ) {
+        val isUiAutomation = plan.steps.any {
+            it.type !in setOf("pet_action", "media_control", "toggle_flashlight")
+        }
+        val wasPanelExpanded = OverlayUiState.panelExpanded
+        if (isUiAutomation) {
+            // Collapse the chat card during UI automation so Momo never blocks Instagram/WhatsApp/Gmail controls!
+            OverlayUiState.panelExpanded = false
+            setOverlayFocusable(false)
+            delay(120L)
+        }
+
         OverlayUiState.message = plan.reply
         val onProgress: (String) -> Unit = { progress ->
             OverlayUiState.message = progress
             OverlayUiState.emotion = when {
-                progress.contains("screen bujhe", true) -> "deep_thinking"
+                progress.contains("screen", true) -> "deep_thinking"
                 progress.contains("search", true) -> "coding"
-                progress.contains("verified", true) -> "cheering"
-                progress.contains("Reading", true) -> "thinking"
+                progress.contains("verified", true) || progress.contains("completed", true) -> "cheering"
                 else -> "working"
             }
         }
+
         val isInstagramWorkflow = Regex("insta(gram)?", RegexOption.IGNORE_CASE).containsMatchIn(originalRequest) &&
-            Regex("follow|like|comment|share|shear|reel|ফলো|লাইক|কমেন্ট|শেয়ার|শেয়ার", RegexOption.IGNORE_CASE)
+            Regex("follow|like|comment|gif|share|shear|reel|ফলো|লাইক|কমেন্ট|শেয়ার|শেয়ার", RegexOption.IGNORE_CASE)
                 .containsMatchIn(originalRequest)
-        setOverlayFocusable(false)
+
         val result = if (isInstagramWorkflow && humanApproved) {
             ActionExecutor.executeInstagramAdaptive(
                 context = applicationContext,
@@ -947,20 +1028,24 @@ class AssistantOverlayService : Service() {
         } else {
             ActionExecutor.execute(applicationContext, plan.steps, humanApproved, onProgress)
         }
-        OverlayUiState.message = plan.reply + "\n\n" + result
+
+        OverlayUiState.message = result
         OverlayUiState.addMessage(MessageRole.ASSISTANT, result)
         OverlayUiState.emotion = when {
-            result.startsWith("All planned steps completed") -> "cheering"
-            result.contains("verified step(s)", true) -> "thinking"
+            result.contains("completed", true) || result.contains("sent", true) || result.contains("dancing", true) -> "cheering"
             result.contains("safe stop", true) -> "angry"
-            else -> "thinking"
+            else -> "happy"
         }
-        if (result.startsWith("All planned steps completed")) {
+        if (result.contains("completed", true) || result.contains("sent", true)) {
             sfxPlayer?.play(MomoSfxPlayer.Cue.SUCCESS)
+        }
+        if (wasPanelExpanded && result.contains("safe stop", true)) {
+            OverlayUiState.panelExpanded = true
+            setOverlayFocusable(true)
         }
         pendingUserRequest = null
         rememberTurn("Momo action result: ${result.take(500)}")
-        speak((plan.reply + ". " + result).take(500))
+        speak(result.take(360))
     }
 
     private suspend fun captureScreenForAutomation(): ByteArray? {
@@ -969,7 +1054,7 @@ class AssistantOverlayService : Service() {
         val currentView = overlayView
         return try {
             currentView?.visibility = View.INVISIBLE
-            delay(180L)
+            delay(150L)
             accessibility.captureScreenJpeg()
         } finally {
             currentView?.visibility = View.VISIBLE
@@ -978,7 +1063,7 @@ class AssistantOverlayService : Service() {
 
     private fun rememberTurn(turn: String) {
         recentConversation += turn.take(1200)
-        while (recentConversation.size > 10) recentConversation.removeAt(0)
+        while (recentConversation.size > 16) recentConversation.removeAt(0)
     }
 
     private fun speak(text: String) {
@@ -995,7 +1080,17 @@ class AssistantOverlayService : Service() {
         }
         requestAudioFocus()
         setAssistantState(AssistantState.SPEAKING)
-        tts.speak(text.take(500), TextToSpeech.QUEUE_FLUSH, null, "momo_reply")
+        val clipped = text.take(500)
+        tts.speak(clipped, TextToSpeech.QUEUE_FLUSH, null, "momo_reply")
+
+        ttsWatchdogJob?.cancel()
+        ttsWatchdogJob = scope.launch {
+            delay((clipped.length * 95L).coerceIn(4_000L, 26_000L))
+            abandonAudioFocus()
+            if (OverlayUiState.assistantState == AssistantState.SPEAKING) {
+                setAssistantState(AssistantState.IDLE)
+            }
+        }
     }
 
     private fun updateForegroundNotification() {
@@ -1011,32 +1106,33 @@ class AssistantOverlayService : Service() {
     }
 
     override fun onDestroy() {
-        // 1) stop producers of callbacks
         wakePhraseEnabled = false
         listeningForWakePhrase = false
         awaitingWakeCommand = false
+        speechStartJob?.cancel()
+        ttsWatchdogJob?.cancel()
         activeRequestJob?.cancel()
         activeRequestJob = null
         scope.cancel()
         runCatching { speechRecognizer?.cancel() }
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
+        recognizerSessionActive = false
         runCatching { textToSpeech?.stop() }
         runCatching { textToSpeech?.shutdown() }
         textToSpeech = null
         abandonAudioFocus()
         sfxPlayer?.release()
         sfxPlayer = null
-        // 2) remove the window, THEN end the lifecycle (Compose disposes on detach)
         overlayView?.let { runCatching { windowManager.removeViewImmediate(it) } }
         overlayView = null
         layoutParams = null
         overlayOwner?.destroy()
         overlayOwner = null
-        // 3) reset shared UI state so a restart begins clean
         OverlayUiState.listening = false
         OverlayUiState.busy = false
         OverlayUiState.speaking = false
+        OverlayUiState.micLevel = 0f
         OverlayUiState.isRunning = false
         OverlayUiState.panelExpanded = false
         OverlayUiState.pendingPlan = null

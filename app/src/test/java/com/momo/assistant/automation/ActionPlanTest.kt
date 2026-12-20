@@ -145,4 +145,27 @@ class ActionPlanTest {
         assertTrue(plan.needsHumanApproval("Instagram e reel ta shear koro"))
     }
 
+    @Test
+    fun nativeWhatsAppEmailCallSmsAlwaysRequireApproval() {
+        assertTrue(ActionStep(type = "send_whatsapp", target = "Rahul", value = "Hi").isSensitiveByContent())
+        assertTrue(ActionStep(type = "send_email", target = "a@b.com", value = "Sub||Body").isSensitiveByContent())
+        assertTrue(ActionStep(type = "make_call", target = "Rahul").isSensitiveByContent())
+        assertTrue(ActionStep(type = "send_sms", target = "Rahul", value = "Hi").isSensitiveByContent())
+        assertTrue(ActionStep(type = "tap_text", target = "GIF", description = "Send haha gif").isSensitiveByContent())
+
+        val waPlan = ActionPlan("Sending WhatsApp", "working", false, listOf(ActionStep(type = "send_whatsapp", target = "Rahul", value = "Hi")))
+        assertTrue(waPlan.needsHumanApproval("whatsapp rahul hi"))
+        assertTrue(waPlan.shortSummary().contains("[CONFIRM]"))
+    }
+
+    @Test
+    fun deviceSettingAndPetActionDoNotRequireApproval() {
+        val plan = ActionPlan(
+            reply = "Opening Wi-Fi settings",
+            emotion = "happy",
+            requiresConfirmation = false,
+            steps = listOf(ActionStep(type = "device_setting", target = "wifi"))
+        )
+        assertFalse(plan.needsHumanApproval("open wifi settings"))
+    }
 }

@@ -19,15 +19,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachPointerEvent
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,8 +64,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -86,26 +87,29 @@ import com.momo.assistant.state.MessageStatus
 import com.momo.assistant.state.OverlaySize
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
-private val PanelBg = Color(0xEB0B1728)
-private val PanelBorder = Color(0x5575E3D9)
-private val UserBubble = Color(0xFF1A4B6E)
-private val AssistantBubble = Color(0xFF14243A)
-private val Aqua = Color(0xFF75E3D9)
-private val ElectricBlue = Color(0xFF4FA8FF)
-private val Violet = Color(0xFF8B6BFF)
-private val ErrorRed = Color(0xFFFF7A7A)
-private val MutedText = Color(0xFFA8B8CD)
+// Clean Red + White Professional Palette
+private val PanelBg = Color(0xFAFFFFFF)
+private val PanelBorder = Color(0x55D92332)
+private val Crimson = Color(0xFFD92332)
+private val CrimsonDark = Color(0xFFB91C28)
+private val RoseSurface = Color(0xFFFFF4F5)
+private val RoseTint = Color(0xFFFFE4E6)
+private val TextDark = Color(0xFF18181B)
+private val TextMuted = Color(0xFF6B7280)
+private val ErrorRed = Color(0xFFDC2626)
 
 object OverlayUiState {
     var assistantState by mutableStateOf(AssistantState.IDLE)
-    var message by mutableStateOf("Hey! Ami Momo. Ki korte pari?")
+    var message by mutableStateOf("Hey! Ami MOMO. Bolo ki korte hobe?")
     var emotion by mutableStateOf("happy")
     var input by mutableStateOf("")
     var busy by mutableStateOf(false)
     var listening by mutableStateOf(false)
     var speaking by mutableStateOf(false)
+    var micLevel by mutableStateOf(0f)
     var wakePhraseEnabled by mutableStateOf(false)
     var ttsEnabled by mutableStateOf(true)
     var reducedMotion by mutableStateOf(false)
@@ -115,11 +119,16 @@ object OverlayUiState {
     var contactsCount by mutableStateOf(0)
     var isRunning by mutableStateOf(false)
     var petDanceToken by mutableStateOf(0L)
+    var petHopToken by mutableStateOf(0L)
     var pendingPlan by mutableStateOf<ActionPlan?>(null)
     val messages = mutableStateListOf<ChatMessage>()
 
     fun triggerPetDance() {
         petDanceToken++
+    }
+
+    fun triggerPetHop() {
+        petHopToken++
     }
 
     fun addMessage(role: MessageRole, text: String, status: MessageStatus = MessageStatus.COMPLETED): String {
@@ -185,9 +194,8 @@ fun MomoOverlayContent(
 
     Column(
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // On-demand compact dark chat & action panel (NOT shown permanently when idle!)
         AnimatedVisibility(
             visible = showPanel,
             enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.92f),
@@ -210,15 +218,51 @@ fun MomoOverlayContent(
             )
         }
 
-        // Pure transparent floating living pet (zero persistent pills/boxes — tap for voice, double-tap/long-press for chat!)
+        // Tiny live status pill ONLY while listening/thinking/speaking/error & panel is minimized
+        if (!showPanel && (activeState.isActiveVoiceOrAi || activeState == AssistantState.ERROR)) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xF5FFFFFF),
+                border = BorderStroke(1.dp, if (activeState == AssistantState.ERROR) ErrorRed else Crimson),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .width(210.dp)
+                    .clickable { onTogglePanel() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (activeState == AssistantState.ERROR) ErrorRed else Crimson)
+                    )
+                    Text(
+                        text = state.message,
+                        color = TextDark,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Pure transparent floating living pet (tap = voice, double-tap/long-press = chat, drag = move)
         MomoCharacterBadge(
             avatarRes = avatarRes,
             emotion = state.emotion,
             activeState = activeState,
+            micLevel = state.micLevel,
             sizeDp = state.characterSize.sizeDp,
             characterStyle = state.characterStyle,
             reducedMotion = state.reducedMotion,
             petDanceToken = state.petDanceToken,
+            petHopToken = state.petHopToken,
             onTap = onMic,
             onOpenPanel = onTogglePanel,
             onDrag = onDrag,
@@ -232,10 +276,12 @@ private fun MomoCharacterBadge(
     avatarRes: Int,
     emotion: String,
     activeState: AssistantState,
+    micLevel: Float,
     sizeDp: Float,
     characterStyle: CharacterStyle,
     reducedMotion: Boolean,
     petDanceToken: Long,
+    petHopToken: Long,
     onTap: () -> Unit,
     onOpenPanel: () -> Unit,
     onDrag: (Float, Float) -> Unit,
@@ -243,12 +289,14 @@ private fun MomoCharacterBadge(
 ) {
     val petSim = remember { MomoLivingPetSim() }
     val haptics = LocalHapticFeedback.current
+    val viewConfig = LocalViewConfiguration.current
     var frameTick by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(petDanceToken) {
-        if (petDanceToken > 0L) {
-            petSim.celebrate()
-        }
+        if (petDanceToken > 0L) petSim.celebrate()
+    }
+    LaunchedEffect(petHopToken) {
+        if (petHopToken > 0L) petSim.onInteraction(withHop = true, spawnSparkles = true)
     }
 
     LaunchedEffect(reducedMotion, activeState, emotion) {
@@ -278,9 +326,9 @@ private fun MomoCharacterBadge(
             animationSpec = infiniteRepeatable(
                 animation = tween(
                     durationMillis = when (activeState) {
-                        AssistantState.LISTENING -> 950
-                        AssistantState.THINKING -> 1400
-                        AssistantState.SPEAKING -> 520
+                        AssistantState.LISTENING -> 900
+                        AssistantState.THINKING -> 1250
+                        AssistantState.SPEAKING -> 500
                         else -> 2200
                     },
                     easing = if (activeState == AssistantState.THINKING) LinearEasing else FastOutSlowInEasing
@@ -292,7 +340,6 @@ private fun MomoCharacterBadge(
         value
     } else 0f
 
-    // Force snapshot read so transform updates every physics frame
     @Suppress("UNUSED_VARIABLE") val tick = frameTick
     val effectiveAvatarRes = when {
         activeState == AssistantState.IDLE && petSim.sleeping -> R.drawable.momo_sleepy
@@ -306,69 +353,97 @@ private fun MomoCharacterBadge(
     val rotZ = petSim.tilt.v.coerceIn(-28f, 28f)
     val hopY = petSim.hopOffsetY
 
-    var isDragging by remember { mutableStateOf(false) }
+    var lastTapUpMillis by remember { mutableLongStateOf(0L) }
 
     Box(
         modifier = Modifier
             .size((sizeDp + 24f).dp)
             .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = {
-                        petSim.onInteraction(withHop = true, spawnSparkles = true)
-                        onTap()
-                    },
-                    onDoubleTap = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        petSim.onInteraction(withHop = true, spawnSparkles = true)
-                        onOpenPanel()
-                    },
-                    onLongPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        petSim.onInteraction(withHop = false, spawnSparkles = true)
-                        onOpenPanel()
+                val slop = viewConfig.touchSlop
+                val longPressMs = viewConfig.longPressTimeoutMillis
+                awaitEachPointerEvent {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downTime = System.currentTimeMillis()
+                    var totalDragX = 0f
+                    var totalDragY = 0f
+                    var dragged = false
+                    var longPressed = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        val delta = change.positionChange()
+                        if (!dragged) {
+                            totalDragX += delta.x
+                            totalDragY += delta.y
+                            if (hypot(totalDragX, totalDragY) > slop) {
+                                dragged = true
+                                petSim.onDragStart()
+                                petSim.onDragDelta(totalDragX, totalDragY)
+                                onDrag(totalDragX, totalDragY)
+                                change.consume()
+                            } else if (!longPressed && System.currentTimeMillis() - downTime >= longPressMs) {
+                                longPressed = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                petSim.onInteraction(withHop = false, spawnSparkles = true)
+                                onOpenPanel()
+                            }
+                        } else {
+                            if (delta != Offset.Zero) {
+                                petSim.onDragDelta(delta.x, delta.y)
+                                onDrag(delta.x, delta.y)
+                            }
+                            change.consume()
+                        }
                     }
-                )
-            }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = {
-                        isDragging = true
-                        petSim.onDragStart()
-                    },
-                    onDragEnd = {
-                        isDragging = false
+
+                    if (dragged) {
                         petSim.onDragEnd()
                         onDragEnd()
-                    },
-                    onDragCancel = {
-                        isDragging = false
-                        petSim.onDragEnd()
-                    },
-                    onDrag = { change, drag ->
-                        change.consume()
-                        petSim.onDragDelta(drag.x, drag.y)
-                        onDrag(drag.x, drag.y)
+                    } else if (!longPressed) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapUpMillis <= 280L) {
+                            lastTapUpMillis = 0L
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            petSim.onInteraction(withHop = true, spawnSparkles = true)
+                            onOpenPanel()
+                        } else {
+                            lastTapUpMillis = now
+                            petSim.onInteraction(withHop = true, spawnSparkles = true)
+                            onTap()
+                        }
                     }
-                )
+                }
             }
             .semantics {
                 contentDescription = "${activeState.contentDescription}. Tap for voice, double-tap or long-press for chat, drag to move."
             },
         contentAlignment = Alignment.Center
     ) {
-        // Lightweight procedural Canvas VFX + living pet particle pool (zero black box)
+        // Procedural Red + White VFX halos + living pet particle pool
         Canvas(modifier = Modifier.matchParentSize()) {
             val cx = size.width / 2f
             val cy = size.height / 2f
             val baseR = size.minDimension * 0.39f
             when (activeState) {
                 AssistantState.LISTENING -> {
-                    val pulseR = baseR + phase * 10f
+                    val levelBoost = micLevel.coerceIn(0f, 1f) * 14f
+                    val pulseR = baseR + phase * 8f + levelBoost
                     drawCircle(
-                        color = Aqua.copy(alpha = 0.55f - phase * 0.25f),
+                        color = Crimson.copy(alpha = 0.65f - phase * 0.22f),
                         radius = pulseR,
                         center = Offset(cx, cy),
-                        style = Stroke(width = 3.5f)
+                        style = Stroke(width = 4.2f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.7f),
+                        radius = baseR + levelBoost * 0.5f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2f)
                     )
                 }
                 AssistantState.THINKING -> {
@@ -378,15 +453,15 @@ private fun MomoCharacterBadge(
                         val px = cx + cos(a) * (baseR + 5f)
                         val py = cy + sin(a) * (baseR + 5f)
                         drawCircle(
-                            color = Violet.copy(alpha = 0.85f),
-                            radius = 4.5f,
+                            color = if (i % 2 == 0) Crimson else Color.White,
+                            radius = 5f,
                             center = Offset(px, py)
                         )
                     }
                 }
                 AssistantState.SPEAKING -> {
                     drawCircle(
-                        color = ElectricBlue.copy(alpha = 0.45f),
+                        color = Crimson.copy(alpha = 0.50f),
                         radius = baseR + 2f + phase * 5f,
                         center = Offset(cx, cy),
                         style = Stroke(width = 3f)
@@ -401,7 +476,7 @@ private fun MomoCharacterBadge(
                         val wave = sin((phase * 2f * PI + i * 1.1).toFloat()).let { (it + 1f) / 2f }
                         val h = 6f + wave * 12f
                         drawRoundRect(
-                            color = ElectricBlue,
+                            color = Crimson,
                             topLeft = Offset(startX + i * (barW + gap), bottomY - h),
                             size = Size(barW, h),
                             cornerRadius = CornerRadius(3f, 3f)
@@ -410,16 +485,16 @@ private fun MomoCharacterBadge(
                 }
                 AssistantState.ERROR -> {
                     drawCircle(
-                        color = ErrorRed.copy(alpha = 0.7f),
+                        color = ErrorRed.copy(alpha = 0.85f),
                         radius = baseR + 2f,
                         center = Offset(cx, cy),
-                        style = Stroke(width = 3.5f, cap = StrokeCap.Round)
+                        style = Stroke(width = 4f, cap = StrokeCap.Round)
                     )
                 }
                 else -> Unit
             }
 
-            // Pooled living-pet particles (hearts, sparkles, dizzy dots, sleep Zzzs)
+            // Pooled living-pet particles
             for (p in petSim.particles) {
                 if (!p.alive) continue
                 val life = (p.age / p.maxAge).coerceIn(0f, 1f)
@@ -446,6 +521,11 @@ private fun MomoCharacterBadge(
                         drawLine(p.color.copy(alpha = alpha), Offset(px + s, py - s), Offset(px - s, py + s), strokeWidth = 2.2f, cap = StrokeCap.Round)
                         drawLine(p.color.copy(alpha = alpha), Offset(px - s, py + s), Offset(px + s, py + s), strokeWidth = 2.2f, cap = StrokeCap.Round)
                     }
+                    PetParticleKind.NOTE -> {
+                        drawCircle(p.color.copy(alpha = alpha), radius = sz * 0.38f, center = Offset(px, py + sz * 0.3f))
+                        drawLine(p.color.copy(alpha = alpha), Offset(px + sz * 0.32f, py + sz * 0.3f), Offset(px + sz * 0.32f, py - sz * 0.65f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                        drawLine(p.color.copy(alpha = alpha), Offset(px + sz * 0.32f, py - sz * 0.65f), Offset(px + sz * 0.85f, py - sz * 0.45f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+                    }
                     PetParticleKind.DOT -> {
                         drawCircle(p.color.copy(alpha = alpha), radius = sz * 0.45f, center = Offset(px, py))
                     }
@@ -469,6 +549,10 @@ private fun MomoCharacterBadge(
                         hopOffsetY = hopY,
                         squash = petSim.squash.v,
                         tiltDeg = rotZ,
+                        antennaDeg = petSim.antenna.v,
+                        legsDeg = petSim.legs.v,
+                        waveAmount = petSim.waveAmount,
+                        yawnAmount = petSim.yawnAmount,
                         reducedMotion = reducedMotion
                     )
                 }
@@ -521,11 +605,11 @@ private fun MomoChatPanel(
     }
 
     Surface(
-        modifier = Modifier.width(292.dp),
+        modifier = Modifier.width(296.dp),
         shape = RoundedCornerShape(22.dp),
         color = PanelBg,
-        border = BorderStroke(1.dp, PanelBorder),
-        shadowElevation = 10.dp
+        border = BorderStroke(1.2.dp, PanelBorder),
+        shadowElevation = 12.dp
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -533,17 +617,24 @@ private fun MomoChatPanel(
         ) {
             // Header
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Crimson)
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "MOMO AI",
-                    fontSize = 13.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Aqua
+                    color = Crimson
                 )
                 Spacer(Modifier.width(7.dp))
                 Text(
                     text = state.assistantState.label,
                     fontSize = 10.sp,
-                    color = MutedText,
+                    color = TextMuted,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -552,7 +643,7 @@ private fun MomoChatPanel(
                     text = "—",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MutedText,
+                    color = TextMuted,
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable { onMinimize() }
@@ -562,7 +653,7 @@ private fun MomoChatPanel(
                 Text(
                     text = "×",
                     fontSize = 19.sp,
-                    color = MutedText,
+                    color = TextMuted,
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable { onClose() }
@@ -571,20 +662,20 @@ private fun MomoChatPanel(
                 )
             }
 
-            // Scrollable chat messages or fallback status message
+            // Messages list (bounded so Confirm/Cancel & Composer ALWAYS remain visible!)
             if (state.messages.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(AssistantBubble)
+                        .background(RoseSurface)
                         .padding(10.dp)
                 ) {
                     Text(
                         text = state.message,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
-                        color = Color(0xFFE6EEF8)
+                        color = TextDark
                     )
                 }
             } else {
@@ -592,7 +683,7 @@ private fun MomoChatPanel(
                     state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 60.dp, max = 180.dp),
+                        .heightIn(min = 52.dp, max = 165.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(state.messages, key = { it.id }) { msg ->
@@ -604,21 +695,30 @@ private fun MomoChatPanel(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth(0.88f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isUser) UserBubble else AssistantBubble)
-                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(if (isUser) Crimson else RoseSurface)
+                                    .border(
+                                        width = if (isUser) 0.dp else 1.dp,
+                                        color = if (isUser) Color.Transparent else Color(0xFFF3D7DA),
+                                        shape = RoundedCornerShape(13.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
                             ) {
                                 Text(
                                     text = msg.text,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
-                                    color = if (msg.status == MessageStatus.FAILED) ErrorRed else Color(0xFFF0F6FC)
+                                    color = when {
+                                        isUser -> Color.White
+                                        msg.status == MessageStatus.FAILED -> ErrorRed
+                                        else -> TextDark
+                                    }
                                 )
                                 if (msg.status == MessageStatus.SENDING || msg.status == MessageStatus.CANCELLED) {
                                     Text(
-                                        text = if (msg.status == MessageStatus.SENDING) "Sending…" else "Cancelled",
+                                        text = if (msg.status == MessageStatus.SENDING) "Working…" else "Cancelled",
                                         fontSize = 9.sp,
-                                        color = MutedText
+                                        color = if (isUser) Color(0xFFFFE4E6) else TextMuted
                                     )
                                 }
                             }
@@ -627,34 +727,34 @@ private fun MomoChatPanel(
                 }
             }
 
-            // Action plan review card (only when confirmation required)
+            // Sticky Action Plan Review Card
             state.pendingPlan?.let { plan ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF1E2D45))
-                        .border(1.dp, Color(0x66FFD68A), RoundedCornerShape(12.dp))
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(Color(0xFFFFF1F2))
+                        .border(1.dp, Crimson.copy(alpha = 0.45f), RoundedCornerShape(13.dp))
+                        .padding(9.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Review before confirming",
-                        fontSize = 10.sp,
+                        text = "Review & Confirm Action",
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFFD68A)
+                        color = CrimsonDark
                     )
                     Text(
-                        text = plan.shortSummary().take(420),
+                        text = plan.shortSummary().take(360),
                         fontSize = 10.sp,
                         lineHeight = 14.sp,
-                        color = Color(0xFFE4ECF5),
-                        maxLines = 6,
+                        color = TextDark,
+                        maxLines = 5,
                         overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         MiniButton(text = "Confirm", active = true, modifier = Modifier.weight(1f), onClick = onConfirm)
                         MiniButton(text = "Cancel", modifier = Modifier.weight(1f), onClick = onCancel)
@@ -667,8 +767,8 @@ private fun MomoChatPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF132236))
-                    .border(1.dp, Color(0x3375E3D9), RoundedCornerShape(14.dp))
+                    .background(Color(0xFFF9FAFB))
+                    .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(14.dp))
                     .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -679,12 +779,12 @@ private fun MomoChatPanel(
                         .weight(1f)
                         .padding(vertical = 6.dp),
                     singleLine = true,
-                    cursorBrush = SolidColor(Aqua),
-                    textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
+                    cursorBrush = SolidColor(Crimson),
+                    textStyle = TextStyle(color = TextDark, fontSize = 12.sp),
                     decorationBox = { innerTextField ->
                         Box {
                             if (state.input.isEmpty()) {
-                                Text("Message Momo…", color = MutedText, fontSize = 11.5.sp)
+                                Text("Command or message Momo…", color = TextMuted, fontSize = 11.5.sp)
                             }
                             innerTextField()
                         }
@@ -698,7 +798,7 @@ private fun MomoChatPanel(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFB3404A))
+                            .background(CrimsonDark)
                             .clickable { onCancelRequest() }
                             .wrapContentSize(Alignment.Center)
                             .semantics { contentDescription = "Cancel current AI request" }
@@ -707,11 +807,11 @@ private fun MomoChatPanel(
                     Text(
                         text = "➤",
                         fontSize = 15.sp,
-                        color = Color(0xFF08111F),
+                        color = Color.White,
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Aqua)
+                            .background(Crimson)
                             .clickable {
                                 val message = state.input.trim()
                                 if (message.isNotEmpty()) onSend(message)
@@ -722,7 +822,7 @@ private fun MomoChatPanel(
                 }
             }
 
-            // Quick action buttons
+            // Quick controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -752,7 +852,6 @@ private fun MomoChatPanel(
                 )
             }
 
-            // Footer utility line
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -761,12 +860,13 @@ private fun MomoChatPanel(
                 Text(
                     text = "Tap = voice • Hold/2x tap = chat • Drag = move",
                     fontSize = 8.5.sp,
-                    color = Color(0xFF7D90A8)
+                    color = TextMuted
                 )
                 Text(
                     text = "Clear chat",
                     fontSize = 9.5.sp,
-                    color = MutedText,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Crimson,
                     modifier = Modifier
                         .clickable { onClearContext() }
                         .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -787,13 +887,13 @@ private fun MiniButton(
         text = text,
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
-        color = if (active) Color(0xFF08111F) else Color(0xFFDCE6F2),
+        color = if (active) Color.White else TextDark,
         textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(RoundedCornerShape(9.dp))
-            .background(if (active) Aqua else Color(0xFF1A2D45))
+            .background(if (active) Crimson else RoseTint)
             .clickable { onClick() }
             .padding(horizontal = 4.dp, vertical = 7.dp)
             .wrapContentHeight(Alignment.CenterVertically)

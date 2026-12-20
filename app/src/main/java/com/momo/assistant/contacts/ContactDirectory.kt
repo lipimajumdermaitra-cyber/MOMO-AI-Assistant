@@ -8,12 +8,24 @@ import androidx.core.content.ContextCompat
 import java.util.Locale
 
 /**
- * Small, on-device contact index for resolving names in voice requests.
- * Contact names/numbers are read only after the user grants READ_CONTACTS.
- * The index lives in process memory only; no phone numbers are sent to Gemini.
+ * On-device contact index for resolving names, phone numbers, and email addresses
+ * in WhatsApp, Email, Call, and SMS requests.
+ * Contact records are read only after explicit READ_CONTACTS permission and stay in memory.
  */
 object ContactDirectory {
-    data class Entry(val contactId: Long, val displayName: String, val phoneNumbers: List<String>)
+    data class Entry(
+        val contactId: Long,
+        val displayName: String,
+        val phoneNumbers: List<String>,
+        val emails: List<String> = emptyList()
+    )
+
+    sealed class ContactLookupResult {
+        data class UniquePhone(val displayName: String, val phoneNumber: String) : ContactLookupResult()
+        data class UniqueEmail(val displayName: String, val email: String) : ContactLookupResult()
+        data class Ambiguous(val names: List<String>) : ContactLookupResult()
+        data object NotFound : ContactLookupResult()
+    }
 
     @Volatile private var entries: List<Entry> = emptyList()
     @Volatile var lastSyncAtMillis: Long = 0L
@@ -25,7 +37,8 @@ object ContactDirectory {
     @Synchronized
     fun sync(context: Context): Int {
         check(hasPermission(context)) { "Contacts permission has not been granted." }
-        val byId = linkedMapOf<Long, Pair<String, MutableList<String>>>()
+        val byId = linkedMapOf<Long, Triple<String, MutableList<String>, MutableList<String>>>()
+
         val contactsProjection = arrayOf(
             ContactsContract.Contacts._ID,
             ContactsContract.Contacts.DISPLAY_NAME
@@ -42,11 +55,10 @@ object ContactDirectory {
             while (cursor.moveToNext()) {
                 val id = if (idIndex >= 0) cursor.getLong(idIndex) else continue
                 val name = if (nameIndex >= 0) cursor.getString(nameIndex).orEmpty().trim() else ""
-                if (name.isNotBlank()) byId[id] = name to mutableListOf()
+                if (name.isNotBlank()) byId[id] = Triple(name, mutableListOf(), mutableListOf())
             }
         }
 
-        // Read phone rows separately so contacts with no phone number are still indexed by name.
         val phoneProjection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
             ContactsContract.CommonDataKinds.Phone.NUMBER
@@ -67,26 +79,122 @@ object ContactDirectory {
                 if (number.isNotBlank() && number !in current.second) current.second += number
             }
         }
-        entries = byId.map { (id, value) -> Entry(id, value.first, value.second.toList()) }
+
+        val emailProjection = arrayOf(
+            ContactsContract.CommonDataKinds.Email.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Email.ADDRESS
+        )
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+            emailProjection,
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            val idIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.CONTACT_ID)
+            val addrIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Email.ADDRESS)
+            while (cursor.moveToNext()) {
+                val id = if (idIndex >= 0) cursor.getLong(idIndex) else continue
+                val email = if (addrIndex >= 0) cursor.getString(addrIndex).orEmpty().trim() else ""
+                val current = byId[id] ?: continue
+                if (email.contains('@') && email !in current.third) current.third += email
+            }
+        }
+
+        entries = byId.map { (id, triple) ->
+            Entry(id, triple.first, triple.second.toList(), triple.third.toList())
+        }
         lastSyncAtMillis = System.currentTimeMillis()
         return entries.size
     }
 
     fun cachedCount(): Int = entries.size
 
+    fun ensureLoaded(context: Context) {
+        if (entries.isEmpty() && hasPermission(context)) {
+            runCatching { sync(context) }
+        }
+    }
+
+    fun findPhoneForRecipient(context: Context, query: String): ContactLookupResult {
+        val clean = query.trim()
+        if (clean.isBlank()) return ContactLookupResult.NotFound
+        // If user already supplied a phone number, use it directly.
+        val digits = clean.filter { it.isDigit() || it == '+' }
+        if (digits.count { it.isDigit() } >= 7 && clean.none { it.isLetter() }) {
+            return ContactLookupResult.UniquePhone(clean, digits)
+        }
+        ensureLoaded(context)
+        val matched = matchEntries(clean).filter { it.phoneNumbers.isNotEmpty() }
+        return when {
+            matched.isEmpty() -> ContactLookupResult.NotFound
+            matched.size == 1 -> ContactLookupResult.UniquePhone(matched[0].displayName, matched[0].phoneNumbers.first())
+            else -> {
+                val exact = matched.filter { it.displayName.equals(clean, ignoreCase = true) }
+                if (exact.size == 1) {
+                    ContactLookupResult.UniquePhone(exact[0].displayName, exact[0].phoneNumbers.first())
+                } else {
+                    ContactLookupResult.Ambiguous(matched.map { it.displayName }.distinct().take(5))
+                }
+            }
+        }
+    }
+
+    fun findEmailForRecipient(context: Context, query: String): ContactLookupResult {
+        val clean = query.trim()
+        if (clean.isBlank()) return ContactLookupResult.NotFound
+        if (Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$").matches(clean)) {
+            return ContactLookupResult.UniqueEmail(clean, clean)
+        }
+        ensureLoaded(context)
+        val matched = matchEntries(clean).filter { it.emails.isNotEmpty() }
+        return when {
+            matched.isEmpty() -> ContactLookupResult.NotFound
+            matched.size == 1 -> ContactLookupResult.UniqueEmail(matched[0].displayName, matched[0].emails.first())
+            else -> {
+                val exact = matched.filter { it.displayName.equals(clean, ignoreCase = true) }
+                if (exact.size == 1) {
+                    ContactLookupResult.UniqueEmail(exact[0].displayName, exact[0].emails.first())
+                } else {
+                    ContactLookupResult.Ambiguous(matched.map { it.displayName }.distinct().take(5))
+                }
+            }
+        }
+    }
+
+    private fun matchEntries(query: String): List<Entry> {
+        val qLower = query.lowercase(Locale.ROOT)
+        val exact = entries.filter { it.displayName.equals(qLower, ignoreCase = true) }
+        if (exact.isNotEmpty()) return exact
+        val prefix = entries.filter { it.displayName.lowercase(Locale.ROOT).startsWith(qLower) }
+        if (prefix.isNotEmpty()) return prefix
+        val qTokens = Regex("[\\p{L}\\p{N}]{2,}").findAll(qLower).map { it.value }.toList()
+        return entries.filter { entry ->
+            val lowerName = entry.displayName.lowercase(Locale.ROOT)
+            lowerName.contains(qLower) || (qTokens.isNotEmpty() && qTokens.all { lowerName.contains(it) })
+        }
+    }
+
     /**
-     * Returns only names likely relevant to this request. Phone numbers never leave the device.
-     * This is supplemental context, not an authorization to message a contact.
+     * Returns only matching display names and capability flags (never raw numbers/emails)
+     * as supplemental context for Gemini planning.
      */
     fun contextForRequest(context: Context, request: String): String {
         if (!hasPermission(context)) return ""
+        ensureLoaded(context)
         val lower = request.lowercase(Locale.ROOT)
-        val contactIntent = listOf("whatsapp", "contact", "call", "message", "text", "মেসেজ", "ফোন", "কল", "হোয়াটসঅ্যাপ", "হোয়াটসাপ")
-            .any { lower.contains(it) }
+        val contactIntent = listOf(
+            "whatsapp", "contact", "call", "phone", "dial", "message", "msg", "text",
+            "email", "mail", "gmail", "sms", "মেসেজ", "ফোন", "কল", "হোয়াটসঅ্যাপ", "ইমেইল"
+        ).any { lower.contains(it) }
         if (!contactIntent) return ""
 
-        val ignored = setOf("whatsapp", "contact", "call", "message", "text", "send", "open", "search", "chat", "please", "amar", "ke", "kore", "pathao", "dao", "hi", "hello")
-        val requestTokens = Regex("[\\p{L}\\p{N}]{3,}")
+        val ignored = setOf(
+            "whatsapp", "contact", "call", "phone", "dial", "message", "massage", "msg", "text",
+            "email", "mail", "gmail", "sms", "send", "sent", "open", "search", "chat", "please",
+            "amar", "ke", "kore", "pathao", "dao", "hi", "hello", "saying", "about", "momo"
+        )
+        val requestTokens = Regex("[\\p{L}\\p{N}]{2,}")
             .findAll(lower)
             .map { it.value }
             .filterNot { it in ignored }
@@ -98,10 +206,16 @@ object ContactDirectory {
                 .findAll(entry.displayName.lowercase(Locale.ROOT))
                 .map { it.value }
                 .toSet()
-            if (nameTokens.any { it in requestTokens }) entry.displayName else null
+            if (nameTokens.any { it in requestTokens } || requestTokens.any { entry.displayName.lowercase(Locale.ROOT).contains(it) }) {
+                val flags = buildList {
+                    if (entry.phoneNumbers.isNotEmpty()) add("phone")
+                    if (entry.emails.isNotEmpty()) add("email")
+                }.joinToString("/")
+                if (flags.isNotEmpty()) "${entry.displayName} ($flags)" else entry.displayName
+            } else null
         }.distinct().take(6)
         if (matches.isEmpty()) return ""
-        return "On-device contact-name candidates (names only; do not expose or infer phone numbers): ${matches.joinToString(", ")}. Use the exact user-provided recipient and stop if the app shows multiple matches."
+        return "On-device contact candidates: ${matches.joinToString(", ")}. Use the exact name in send_whatsapp/send_email/make_call/send_sms; MOMO resolves numbers/emails locally."
     }
 
     @Synchronized

@@ -1,9 +1,10 @@
 <resources>
     <style name="Theme.MomoAssistant" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#53D8D2</item>
-        <item name="android:navigationBarColor">#080F1D</item>
-        <item name="android:statusBarColor">#080F1D</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#D92332</item>
+        <item name="android:colorPrimary">#D92332</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

@@ -18,21 +18,22 @@ import kotlin.math.sin
 
 /**
  * AntiGem-style procedural living vector pet renderer for MOMO.
- * Renders crisp, DPI-independent vector art with real blinking eyes, gaze tracking,
- * animated speaking mouth, bouncing feet, waving hands, and state-driven expressions.
+ * Renders crisp, DPI-independent vector art with springy sprout antenna, dangling feet,
+ * natural eye blinking, gaze tracking, animated speaking mouth, wave & yawn expressions.
  */
 object MomoVectorPetRenderer {
-    private val BodyTop = Color(0xFFFFFBF0)
-    private val BodyMid = Color(0xFFFFEED2)
-    private val BodyBottom = Color(0xFFF6D4A2)
+    private val BodyTop = Color(0xFFFFFFFF)
+    private val BodyMid = Color(0xFFFFF3E4)
+    private val BodyBottom = Color(0xFFF6D9B2)
     private val Outline = Color(0xFF6B3412)
     private val PleatColor = Color(0xFFD59B62)
     private val EyeColor = Color(0xFF28150A)
-    private val BlushColor = Color(0xFFFF8F9C)
-    private val MouthInside = Color(0xFF8C2D2D)
-    private val TongueColor = Color(0xFFFF7A85)
-    private val SproutLeaf = Color(0xFF56D38D)
-    private val SproutStem = Color(0xFF2E8B57)
+    private val BlushColor = Color(0xFFFF7A8A)
+    private val MouthInside = Color(0xFF9E1F2E)
+    private val TongueColor = Color(0xFFFF6B7A)
+    private val SproutLeaf = Color(0xFF4CD486)
+    private val SproutStem = Color(0xFF2B8A56)
+    private val ScarfRed = Color(0xFFD92332)
 
     fun DrawScope.drawMomoPet(
         centerX: Float,
@@ -47,6 +48,10 @@ object MomoVectorPetRenderer {
         hopOffsetY: Float,
         squash: Float,
         tiltDeg: Float,
+        antennaDeg: Float,
+        legsDeg: Float,
+        waveAmount: Float,
+        yawnAmount: Float,
         reducedMotion: Boolean
     ) {
         val r = radius
@@ -54,15 +59,13 @@ object MomoVectorPetRenderer {
         val sx = 1f + squash.coerceIn(-0.18f, 0.22f)
         val sy = 1f - squash.coerceIn(-0.18f, 0.22f) * 0.85f
 
-        // Natural blink every ~3.8s (disabled when sleeping or dizzy)
         val blinkCycle = time % 3.8f
-        val isBlinking = !reducedMotion && !sleeping && !dizzy && blinkCycle in 3.62f..3.78f
+        val isBlinking = !reducedMotion && !sleeping && !dizzy && yawnAmount < 0.1f && blinkCycle in 3.62f..3.78f
 
-        // Subtle gaze wander
         val lookX = if (reducedMotion || sleeping) 0f else when (assistantState) {
             AssistantState.THINKING -> 0.16f
             AssistantState.LISTENING -> 0f
-            else -> sin(time * 0.7f) * 0.10f
+            else -> sin(time * 0.7f) * 0.11f
         }
         val lookY = if (reducedMotion || sleeping) 0f else when (assistantState) {
             AssistantState.THINKING -> -0.18f
@@ -75,10 +78,10 @@ object MomoVectorPetRenderer {
             else -> sin(time * 3.2f) * r * 0.03f
         }
 
-        // Soft ground shadow (shrinks as Momo hops up)
+        // Ground shadow (shrinks during hops)
         val shadowScale = (1f + hopOffsetY / (r * 3f)).coerceIn(0.45f, 1f)
         drawOval(
-            color = Color(0x38000000),
+            color = Color(0x30000000),
             topLeft = Offset(centerX - r * 0.72f * shadowScale, centerY + r * 0.82f),
             size = Size(r * 1.44f * shadowScale, r * 0.24f * shadowScale)
         )
@@ -88,25 +91,31 @@ object MomoVectorPetRenderer {
             rotate(tiltDeg, pivot = Offset.Zero)
             scale(sx, sy, pivot = Offset.Zero)
         }) {
-            // 1) Cute little bouncing feet
-            val footW = r * 0.30f
-            val footH = r * 0.20f
-            val footY = r * 0.68f
-            drawFoot(Offset(-r * 0.34f, footY + footSwing), footW, footH, strokeW)
-            drawFoot(Offset(r * 0.34f, footY - footSwing), footW, footH, strokeW)
+            // 1) Bouncing/dangling feet driven by legs spring
+            withTransform({
+                rotate(legsDeg * 0.65f, pivot = Offset(0f, r * 0.55f))
+            }) {
+                val footW = r * 0.30f
+                val footH = r * 0.20f
+                val footY = r * 0.68f
+                drawFoot(Offset(-r * 0.34f, footY + footSwing), footW, footH, strokeW)
+                drawFoot(Offset(r * 0.34f, footY - footSwing), footW, footH, strokeW)
+            }
 
-            // 2) Cute AI Sprout / Antenna on top (nods to AntiGem pet vibe!)
-            val sproutSway = if (reducedMotion) 0f else sin(time * 3.5f) * 0.10f * r
-            drawLine(
-                color = SproutStem,
-                start = Offset(0f, -r * 0.84f),
-                end = Offset(sproutSway * 0.5f, -r * 1.06f),
-                strokeWidth = strokeW * 0.75f,
-                cap = StrokeCap.Round
-            )
-            // Left & right tiny glowing leaves
-            drawLeaf(Offset(sproutSway * 0.5f, -r * 1.04f), -r * 0.22f, -r * 0.14f, strokeW * 0.55f)
-            drawLeaf(Offset(sproutSway * 0.5f, -r * 1.04f), r * 0.22f, -r * 0.14f, strokeW * 0.55f)
+            // 2) Springy AI Sprout Antenna (lags behind motion like AntiGem's pet antenna!)
+            withTransform({
+                rotate(antennaDeg, pivot = Offset(0f, -r * 0.84f))
+            }) {
+                drawLine(
+                    color = SproutStem,
+                    start = Offset(0f, -r * 0.84f),
+                    end = Offset(0f, -r * 1.09f),
+                    strokeWidth = strokeW * 0.78f,
+                    cap = StrokeCap.Round
+                )
+                drawLeaf(Offset(0f, -r * 1.06f), -r * 0.24f, -r * 0.15f, strokeW * 0.55f)
+                drawLeaf(Offset(0f, -r * 1.06f), r * 0.24f, -r * 0.15f, strokeW * 0.55f)
+            }
 
             // 3) Dumpling body silhouette
             val bodyPath = Path().apply {
@@ -131,7 +140,7 @@ object MomoVectorPetRenderer {
                 style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
 
-            // 4) Dumpling pleats at crown
+            // 4) Dumpling pleats
             val pleatStroke = Stroke(width = strokeW * 0.55f, cap = StrokeCap.Round)
             drawPath(
                 Path().apply {
@@ -146,14 +155,27 @@ object MomoVectorPetRenderer {
                 style = pleatStroke
             )
 
+            // Subtle signature Red-White AI scarf/collar accent at bottom chin
+            drawRoundRect(
+                color = ScarfRed,
+                topLeft = Offset(-r * 0.38f, r * 0.52f),
+                size = Size(r * 0.76f, r * 0.12f),
+                cornerRadius = CornerRadius(r * 0.06f, r * 0.06f)
+            )
+            drawCircle(
+                color = Color.White,
+                radius = r * 0.065f,
+                center = Offset(0f, r * 0.58f)
+            )
+
             // 5) Rosy cheeks
             drawOval(
-                color = BlushColor.copy(alpha = 0.55f),
+                color = BlushColor.copy(alpha = 0.58f),
                 topLeft = Offset(-r * 0.64f, r * 0.18f),
                 size = Size(r * 0.26f, r * 0.14f)
             )
             drawOval(
-                color = BlushColor.copy(alpha = 0.55f),
+                color = BlushColor.copy(alpha = 0.58f),
                 topLeft = Offset(r * 0.38f, r * 0.18f),
                 size = Size(r * 0.26f, r * 0.14f)
             )
@@ -167,7 +189,7 @@ object MomoVectorPetRenderer {
             val isAngry = (assistantState == AssistantState.ERROR || emotion == "angry") && !sleeping
 
             when {
-                sleeping -> {
+                sleeping || yawnAmount > 0.25f -> {
                     drawClosedEye(Offset(-eyeDX, eyeY), eyeR, strokeW * 0.8f, smileDown = true)
                     drawClosedEye(Offset(eyeDX, eyeY), eyeR, strokeW * 0.8f, smileDown = true)
                 }
@@ -197,7 +219,6 @@ object MomoVectorPetRenderer {
                 }
             }
 
-            // Optional expressive eyebrows for angry / thinking / crying
             if (isAngry) {
                 drawLine(Outline, Offset(-eyeDX - eyeR, eyeY - eyeR * 1.45f), Offset(-eyeDX + eyeR * 0.7f, eyeY - eyeR * 1.05f), strokeW * 0.7f, StrokeCap.Round)
                 drawLine(Outline, Offset(eyeDX + eyeR, eyeY - eyeR * 1.45f), Offset(eyeDX - eyeR * 0.7f, eyeY - eyeR * 1.05f), strokeW * 0.7f, StrokeCap.Round)
@@ -206,25 +227,21 @@ object MomoVectorPetRenderer {
                 drawLine(Outline, Offset(eyeDX - eyeR * 0.7f, eyeY - eyeR * 1.55f), Offset(eyeDX + eyeR * 0.7f, eyeY - eyeR * 1.35f), strokeW * 0.55f, StrokeCap.Round)
             }
 
-            // 7) Mouth (animated when speaking!)
+            // 7) Mouth (animated speaking, yawn, or expression)
             val mouthY = r * 0.25f
             val mouthStroke = Stroke(width = strokeW * 0.75f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             when {
                 assistantState == AssistantState.SPEAKING -> {
-                    val talkOpen = if (reducedMotion) 0.55f else (abs(sin(time * 14f)) * 0.7f + 0.25f)
+                    val talkOpen = if (reducedMotion) 0.55f else (abs(sin(time * 14f)) * 0.72f + 0.25f)
                     val mw = r * 0.24f
                     val mh = r * 0.22f * talkOpen
-                    drawOval(
-                        color = MouthInside,
-                        topLeft = Offset(-mw * 0.5f, mouthY - mh * 0.3f),
-                        size = Size(mw, mh.coerceAtLeast(strokeW))
-                    )
-                    drawOval(
-                        color = Outline,
-                        topLeft = Offset(-mw * 0.5f, mouthY - mh * 0.3f),
-                        size = Size(mw, mh.coerceAtLeast(strokeW)),
-                        style = mouthStroke
-                    )
+                    drawOval(MouthInside, Offset(-mw * 0.5f, mouthY - mh * 0.3f), Size(mw, mh.coerceAtLeast(strokeW)))
+                    drawOval(Outline, Offset(-mw * 0.5f, mouthY - mh * 0.3f), Size(mw, mh.coerceAtLeast(strokeW)), style = mouthStroke)
+                }
+                yawnAmount > 0.1f -> {
+                    val yr = r * (0.08f + 0.10f * yawnAmount)
+                    drawCircle(MouthInside, radius = yr, center = Offset(0f, mouthY + r * 0.05f))
+                    drawCircle(Outline, radius = yr, center = Offset(0f, mouthY + r * 0.05f), style = mouthStroke)
                 }
                 sleeping -> {
                     drawCircle(Outline, radius = r * 0.055f, center = Offset(0f, mouthY + r * 0.04f), style = mouthStroke)
@@ -254,7 +271,6 @@ object MomoVectorPetRenderer {
                     drawPath(openSmile, Outline, style = mouthStroke)
                 }
                 else -> {
-                    // Cute cat/dumpling 'w' smile
                     drawPath(
                         Path().apply {
                             moveTo(-r * 0.14f, mouthY)
@@ -267,12 +283,16 @@ object MomoVectorPetRenderer {
                 }
             }
 
-            // 8) Cute little hands (wave when happy/speaking)
-            val waveOffset = if (!reducedMotion && (assistantState == AssistantState.SPEAKING || emotion == "cheering")) {
-                sin(time * 10f) * r * 0.12f
-            } else 0f
-            drawHand(Offset(-r * 0.56f, r * 0.42f - waveOffset * 0.5f), r * 0.17f, strokeW)
-            drawHand(Offset(r * 0.56f, r * 0.42f + waveOffset), r * 0.17f, strokeW)
+            // 8) Cute hands (wave smoothly during wave trick, dance, or speech)
+            val rightWave = when {
+                reducedMotion -> 0f
+                waveAmount > 0.01f -> -r * 0.34f * waveAmount - sin(time * 14f) * r * 0.10f * waveAmount
+                assistantState == AssistantState.SPEAKING -> sin(time * 10f) * r * 0.12f
+                else -> 0f
+            }
+            val leftWave = if (!reducedMotion && assistantState == AssistantState.SPEAKING) -sin(time * 10f) * r * 0.06f else 0f
+            drawHand(Offset(-r * 0.56f, r * 0.42f + leftWave), r * 0.17f, strokeW)
+            drawHand(Offset(r * 0.56f, r * 0.42f + rightWave), r * 0.17f, strokeW)
         }
     }
 
@@ -284,7 +304,7 @@ object MomoVectorPetRenderer {
             center = Offset(center.x - radius * 0.28f + lookX * radius, center.y - radius * 0.28f + lookY * radius)
         )
         drawCircle(
-            color = Color.White.copy(alpha = 0.7f),
+            color = Color.White.copy(alpha = 0.72f),
             radius = radius * 0.16f,
             center = Offset(center.x + radius * 0.25f + lookX * radius, center.y + radius * 0.28f + lookY * radius)
         )
