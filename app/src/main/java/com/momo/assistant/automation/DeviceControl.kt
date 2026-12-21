@@ -571,12 +571,12 @@ object DeviceControl {
 
     fun installApk(context: Context, apkQuery: String): Pair<Boolean, String> {
         val clean = apkQuery.trim().lowercase(Locale.ROOT)
-        val dirs = listOf(
+        val dirs = listOfNotNull(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
             context.getExternalFilesDir(null)
         )
         val apkFile = dirs.asSequence()
-            .filter { it != null && it.exists() && it.canRead() }
+            .filter { it.exists() && it.canRead() }
             .flatMap { it.walkTopDown().maxDepth(2).filter { f -> f.isFile && f.extension.equals("apk", true) } }
             .firstOrNull { clean.isBlank() || it.name.lowercase(Locale.ROOT).contains(clean) }
             ?: return false to "Downloads-e '$apkQuery' naamer kono APK paoa jayni."
