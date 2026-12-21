@@ -282,7 +282,7 @@ fun MomoOverlayContent(
             wallBounceToken = state.wallBounceToken,
             wallBounceImpact = state.wallBounceImpact,
             wallBounceHorizontal = state.wallBounceHorizontal,
-            onTap = onMic,
+            onTap = onToggleVoiceCall,
             onOpenPanel = onTogglePanel,
             onDrag = onDrag,
             onDragEnd = onDragEnd,
@@ -867,7 +867,7 @@ private fun MomoChatPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Tap = voice • Hold/2x tap = chat • Drag = move",
+                    text = "Tap = live call • Hold/2x tap = chat • Drag = move",
                     fontSize = 8.5.sp,
                     color = TextMuted
                 )
