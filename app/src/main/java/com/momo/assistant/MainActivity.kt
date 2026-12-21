@@ -25,6 +25,7 @@ import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.contacts.ContactDirectory
 import com.momo.assistant.data.AssistantSettings
 import com.momo.assistant.data.SecurePrefs
+import com.momo.assistant.notifications.MomoNotificationListenerService
 import com.momo.assistant.overlay.AssistantOverlayService
 import com.momo.assistant.overlay.OverlayUiState
 import com.momo.assistant.state.CharacterStyle
@@ -99,25 +100,41 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = MomoLightColors) {
                 MainScreen(
-                    initialApiKey = SecurePrefs.getApiKey(this).orEmpty(),
+                    initialApiKeys = SecurePrefs.ApiSlot.entries.associateWith {
+                        if (SecurePrefs.isSlotLocked(this, it)) "••••••••••••" else SecurePrefs.getApiKey(this, it).orEmpty()
+                    },
+                    lockedSlots = SecurePrefs.ApiSlot.entries.associateWith { SecurePrefs.isSlotLocked(this, it) },
                     capabilities = capabilities,
                     automationCount = automationCount,
                     permissionRevision = permissionRevision,
                     syncedContactCount = syncedContactCount,
                     settings = settingsSnapshot,
                     assistantRunning = OverlayUiState.isRunning,
-                    onSaveKey = { key ->
-                        runCatching { SecurePrefs.saveApiKey(this, key) }.onFailure {
-                            Toast.makeText(this, "Key save hoyni: ${it.message}", Toast.LENGTH_LONG).show()
+                    onSaveKey = { slot, key ->
+                        if (SecurePrefs.isSlotLocked(this, slot)) {
+                            Toast.makeText(this, "This slot is locked. Unlock it first to change.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            runCatching { SecurePrefs.saveApiKey(this, key, slot) }.onFailure {
+                                Toast.makeText(this, "Key save hoyni: ${it.message}", Toast.LENGTH_LONG).show()
+                            }
                         }
                     },
-                    onClearKey = { SecurePrefs.clearApiKey(this) },
+                    onClearKey = { slot ->
+                        if (!SecurePrefs.isSlotLocked(this, slot)) {
+                            SecurePrefs.clearApiKey(this, slot)
+                        }
+                    },
+                    onToggleSlotLock = { slot, locked ->
+                        SecurePrefs.setSlotLocked(this, slot, locked)
+                        permissionRevision++
+                    },
                     onStartAssistant = ::startAssistant,
                     onStopAssistant = ::stopAssistant,
                     onGrantAllRuntimePermissions = ::requestAllRuntimePermissions,
                     onOpenOverlaySettings = ::openOverlaySettings,
                     onOpenAccessibilitySettings = ::openAccessibilitySettings,
                     onOpenAllFilesSettings = ::openAllFilesSettings,
+                    onOpenNotificationAccess = { MomoNotificationListenerService.openSettings(this) },
                     onSyncContacts = ::requestContactSync,
                     onSelectOverlaySize = ::updateOverlaySize,
                     onSelectCharacterStyle = ::updateCharacterStyle,

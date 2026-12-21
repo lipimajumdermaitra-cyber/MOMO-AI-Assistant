@@ -248,6 +248,56 @@ class AutomationAccessibilityService : AccessibilityService() {
     fun clickVisibleText(label: String, allowFirstIfMultiple: Boolean = false): Boolean =
         clickAnyVisibleText(listOf(label), allowFirstIfMultiple)
 
+    /**
+     * Clicks a matching search-result row BELOW the top search bar and filter tabs
+     * (prevents clicking the search input header itself on Instagram/WhatsApp).
+     */
+    fun clickSearchResult(labels: List<String>): Boolean {
+        if (labels.isEmpty()) return false
+        val roots = externalRoots()
+        if (roots.isEmpty()) return false
+        val dm = resources.displayMetrics
+        val screenH = dm.heightPixels.coerceAtLeast(1)
+        val minY = (screenH * 0.20f).toInt()
+
+        for (label in labels.map { it.trim().removePrefix("@") }.filter { it.isNotBlank() }.distinct()) {
+            for (root in roots) {
+                val exact = findTextNodes(root, label, exact = true)
+                val candidates = (if (exact.isNotEmpty()) exact else findTextNodes(root, label, exact = false))
+                    .filter { node ->
+                        if (node.isEditable) return@filter false
+                        val r = Rect().also(node::getBoundsInScreen)
+                        r.centerY() >= minY && r.height() < (screenH * 0.45f)
+                    }
+                if (candidates.isEmpty()) continue
+
+                val clickableNodes = candidates.mapNotNull(::findClickableAncestor)
+                    .filter { node ->
+                        if (node.isEditable) return@filter false
+                        val r = Rect().also(node::getBoundsInScreen)
+                        r.centerY() >= minY && r.width() > 4 && r.height() > 4 && r.height() < (screenH * 0.45f)
+                    }
+                val distinctControls = collapseNestedControls(clickableNodes)
+                val topMostResult = distinctControls.minByOrNull { Rect().also(it::getBoundsInScreen).top }
+                var clicked = topMostResult?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+
+                if (!clicked) {
+                    val fallbackNode = topMostResult ?: candidates.minByOrNull { Rect().also(it::getBoundsInScreen).top }
+                    if (fallbackNode != null) {
+                        val rect = Rect().also(fallbackNode::getBoundsInScreen)
+                        if (rect.centerX() in 1 until dm.widthPixels && rect.centerY() in minY until dm.heightPixels) {
+                            clicked = dispatchTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
+                        }
+                    }
+                }
+                clickableNodes.forEach { runCatching { it.recycle() } }
+                candidates.forEach { runCatching { it.recycle() } }
+                if (clicked) return true
+            }
+        }
+        return false
+    }
+
     private fun isGenericViewId(resId: String): Boolean {
         val lower = resId.lowercase()
         return lower in setOf("root", "content", "container", "layout", "frame", "wrapper", "recycler_view", "list", "view")

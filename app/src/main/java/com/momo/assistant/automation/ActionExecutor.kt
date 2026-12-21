@@ -9,22 +9,29 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.momo.assistant.ai.GeminiClient
 import com.momo.assistant.contacts.ContactDirectory
+import com.momo.assistant.notifications.MomoNotificationListenerService
 import com.momo.assistant.overlay.OverlayUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 object ActionExecutor {
-    private const val MAX_TARGET_ATTEMPTS = 10
-    private const val TARGET_RETRY_INTERVAL_MS = 420L
+    private const val INITIAL_TARGET_ATTEMPTS = 10
+    private const val EXTENDED_TARGET_ATTEMPTS = 20
+    private const val MAX_TARGET_ATTEMPTS = INITIAL_TARGET_ATTEMPTS + EXTENDED_TARGET_ATTEMPTS // 10 + 20 = 30
+    private const val TARGET_RETRY_INTERVAL_MS = 380L
 
     val allowedTypes = setOf(
         "open_app", "google_search", "youtube_search", "spotify_search", "play_store_search",
         "open_maps", "open_url",
         "send_whatsapp", "send_email", "make_call", "send_sms",
         "device_setting", "media_control", "set_alarm", "set_timer",
-        "create_calendar_event", "toggle_flashlight", "find_file", "global_action", "pet_action",
-        "tap_text", "tap_text_any", "tap_first", "tap_text_if_missing",
+        "create_calendar_event", "toggle_flashlight",
+        "find_file", "create_file", "delete_file",
+        "generate_image", "install_apk", "uninstall_app", "run_termux",
+        "read_notifications", "reply_notification",
+        "global_action", "pet_action",
+        "tap_text", "tap_text_any", "tap_first", "tap_search_result", "tap_text_if_missing",
         "type_text", "type_and_submit", "scroll", "back",
         "wait", "wait_for_text", "wait_for_any_text", "wait_for_app", "read_screen"
     )
@@ -169,7 +176,7 @@ object ActionExecutor {
                 1. To search a user: first tap the bottom Search/Explore icon ("Search and explore" or "Search").
                 2. On Explore, the top bar says "Search with Meta AI" / "Ask Meta AI or Search" / "Search" — tap it (tap_text_any) FIRST to open the real editable input box!
                 3. Then call type_and_submit with value="$normalizedUsername" (or "$handle") so Instagram opens search results immediately.
-                4. When search results appear, if the user asked for the first account or @$normalizedUsername, use tap_first with target="$normalizedUsername|$handle" to open the account profile.
+                4. When search results appear, ALWAYS use tap_search_result with target="$normalizedUsername|$handle" to click the account row BELOW the search header and tabs (NEVER click the top search query bar!). If needed, tap the "Accounts" tab first.
                 5. On the profile:
                    - Use tap_text_if_missing(target="Follow", value="Following|Requested", verify_text="Following|Requested", sensitive=true) to follow.
                    - For "latest reel": tap "Reels" / "Reels tab" on the profile, then open the first visible reel item on screen.
@@ -213,7 +220,7 @@ object ActionExecutor {
                 }
 
                 if (nextStep.type != "open_app" && nextStep.type != "wait_for_app" && instagramVerified &&
-                    nextStep.type in setOf("tap_text", "tap_text_any", "tap_first", "tap_text_if_missing", "type_text", "type_and_submit", "scroll")
+                    nextStep.type in setOf("tap_text", "tap_text_any", "tap_first", "tap_search_result", "tap_text_if_missing", "type_text", "type_and_submit", "scroll")
                 ) {
                     if (!activeService.isForegroundPackage("com.instagram.android")) {
                         return "Instagram foreground theke chole geche; safe stop."
@@ -250,7 +257,7 @@ object ActionExecutor {
                 val result = executeOne(context, nextStep, onProgress)
                 if (!result.ok) {
                     val isNavTapPostconditionMiss = !nextStep.isSensitiveByContent() &&
-                        nextStep.type in setOf("tap_text", "tap_text_any", "tap_first") &&
+                        nextStep.type in setOf("tap_text", "tap_text_any", "tap_first", "tap_search_result") &&
                         result.message.contains("expected state", ignoreCase = true) &&
                         !activeService.readVisibleText().equals(visibleText)
                     if (isNavTapPostconditionMiss) {
@@ -375,10 +382,12 @@ object ActionExecutor {
             withContext(Dispatchers.Main) { service.readVisibleText() }
             if (attemptBlock()) return true
             if (attempt < MAX_TARGET_ATTEMPTS) {
-                if (attempt == 3 || attempt == 7) {
+                if (attempt == 3 || attempt == INITIAL_TARGET_ATTEMPTS) {
                     onProgress("Searching screen for '$targetName' (try $attempt/$MAX_TARGET_ATTEMPTS)…")
+                } else if (attempt == INITIAL_TARGET_ATTEMPTS + 1) {
+                    onProgress("Initial 10 tries done — continuing extended 20 retries for '$targetName'…")
                 }
-                if (allowScrollOnLateRetry && attempt in setOf(5, 8)) {
+                if (allowScrollOnLateRetry && attempt in setOf(8, 16, 24)) {
                     withContext(Dispatchers.Main) { service.scroll("forward") }
                 }
                 delay(TARGET_RETRY_INTERVAL_MS)
@@ -410,10 +419,19 @@ object ActionExecutor {
                 else -> null
             }
             "make_call" -> if (step.target.isBlank()) "Contact name or number missing." else null
-            "find_file" -> if (step.target.isBlank() && step.value.isBlank()) "File name missing." else null
+            "find_file", "delete_file", "install_apk", "uninstall_app", "run_termux" ->
+                if (step.target.isBlank() && step.value.isBlank()) "Target missing for ${step.type}." else null
+            "create_file" -> when {
+                step.target.isBlank() -> "Filename missing."
+                step.value.isEmpty() -> "File content missing."
+                else -> null
+            }
+            "generate_image" -> if (step.value.isBlank() && step.target.isBlank()) "Image prompt missing." else null
+            "reply_notification" -> if (step.value.isBlank()) "Reply text missing." else null
+            "read_notifications" -> null
             "set_alarm", "set_timer" -> if (step.target.isBlank() && step.value.isBlank()) "Time missing." else null
             "create_calendar_event" -> if (step.target.isBlank()) "Event title missing." else null
-            "tap_text", "tap_text_any", "tap_first", "wait_for_text", "wait_for_app" ->
+            "tap_text", "tap_text_any", "tap_first", "tap_search_result", "wait_for_text", "wait_for_app" ->
                 if (step.target.isBlank()) "Visible text/package target missing." else null
             "tap_text_if_missing" -> when {
                 step.target.isBlank() -> "Tap target missing."
@@ -491,6 +509,61 @@ object ActionExecutor {
                 val (ok, msg) = DeviceControl.findAndOpenFile(context, step.value.ifBlank { step.target })
                 StepResult(ok, msg)
             }
+            "create_file" -> withContext(Dispatchers.IO) {
+                val (ok, msg) = DeviceControl.createFile(context, step.target, step.value, openAfter = true)
+                StepResult(ok, msg)
+            }
+            "delete_file" -> withContext(Dispatchers.IO) {
+                val (ok, msg) = DeviceControl.deleteFile(context, step.target.ifBlank { step.value })
+                StepResult(ok, msg)
+            }
+            "generate_image" -> {
+                onProgress("Generating image with MOMO AI…")
+                val imgPrompt = step.value.ifBlank { step.target }
+                runCatching {
+                    val png = GeminiClient.generateImage(context, imgPrompt)
+                    val safeFile = "momo_${System.currentTimeMillis()}.png"
+                    val (ok, msg) = DeviceControl.saveGeneratedImageAndShare(
+                        context = context,
+                        pngBytes = png,
+                        fileName = safeFile,
+                        targetApp = if (step.value.isNotBlank()) step.target else "",
+                        caption = imgPrompt.take(120)
+                    )
+                    StepResult(ok, msg)
+                }.getOrElse {
+                    StepResult(false, "Image generate hoyni: ${it.message.orEmpty()}")
+                }
+            }
+            "install_apk" -> withContext(Dispatchers.Main) {
+                val (ok, msg) = DeviceControl.installApk(context, step.target.ifBlank { step.value })
+                StepResult(ok, msg)
+            }
+            "uninstall_app" -> withContext(Dispatchers.Main) {
+                val (ok, msg) = DeviceControl.uninstallApp(context, step.target.ifBlank { step.value })
+                StepResult(ok, msg)
+            }
+            "run_termux" -> withContext(Dispatchers.Main) {
+                val (ok, msg) = DeviceControl.runTermuxCommand(context, step.target.ifBlank { step.value })
+                StepResult(ok, msg)
+            }
+            "read_notifications" -> {
+                if (!MomoNotificationListenerService.isEnabled(context)) {
+                    StepResult(false, "Notification reader enable kora nei. App settings-e Notification Access allow koro.")
+                } else {
+                    val items = MomoNotificationListenerService.listRecent(10)
+                    if (items.isEmpty()) {
+                        StepResult(true, "Ekhon kono active notification nei.")
+                    } else {
+                        val summary = items.joinToString("\n") { "• [${it.appLabel}] ${it.title}: ${it.text}" }
+                        StepResult(true, "Recent notifications:\n$summary")
+                    }
+                }
+            }
+            "reply_notification" -> withContext(Dispatchers.Main) {
+                val (ok, msg) = MomoNotificationListenerService.replyToLatest(step.target, step.value)
+                StepResult(ok, msg)
+            }
             "global_action" -> withContext(Dispatchers.Main) {
                 val service = AutomationAccessibilityService.instance
                     ?: return@withContext StepResult(false, "Accessibility permission active nei.")
@@ -504,11 +577,27 @@ object ActionExecutor {
                         OverlayUiState.emotion = "cheering"
                         StepResult(true, "Momo is dancing!")
                     }
+                    "spin", "flip", "twirl" -> {
+                        OverlayUiState.triggerPetSpin()
+                        OverlayUiState.emotion = "laughing"
+                        StepResult(true, "Momo did a 360° spin!")
+                    }
+                    "wave", "hi" -> {
+                        OverlayUiState.triggerPetWave()
+                        OverlayUiState.emotion = "happy"
+                        StepResult(true, "Momo waved hello!")
+                    }
+                    "love", "heart" -> {
+                        OverlayUiState.triggerPetLove()
+                        OverlayUiState.emotion = "love"
+                        StepResult(true, "Momo sent hearts!")
+                    }
                     "hop", "jump" -> {
                         OverlayUiState.triggerPetHop()
                         StepResult(true, "Momo hopped!")
                     }
                     "sleep", "nap" -> {
+                        OverlayUiState.triggerPetNap()
                         OverlayUiState.emotion = "sleepy"
                         StepResult(true, "Momo is taking a quick nap.")
                     }
@@ -549,7 +638,18 @@ object ActionExecutor {
                     withContext(Dispatchers.Main) { service.clickAnyVisibleText(labels, allowFirstIfMultiple = true) }
                 }
                 if (!clicked) {
-                    StepResult(false, "10 bar try koreo '${labels.joinToString(" / ")}' paoa jayni; safe stop.")
+                    StepResult(false, "30 bar try koreo '${labels.joinToString(" / ")}' paoa jayni; safe stop.")
+                } else verifyPostcondition(service, step.verifyText, labels.firstOrNull().orEmpty(), requireExact = step.isSensitiveByContent())
+            }
+            "tap_search_result" -> {
+                val service = AutomationAccessibilityService.instance
+                    ?: return StepResult(false, "Accessibility permission active nei.")
+                val labels = step.target.split('|').map { it.trim() }.filter { it.isNotBlank() }
+                val clicked = retryFindAndExecute(service, labels.firstOrNull().orEmpty(), onProgress, allowScrollOnLateRetry = true) {
+                    withContext(Dispatchers.Main) { service.clickSearchResult(labels) }
+                }
+                if (!clicked) {
+                    StepResult(false, "30 bar try koreo search result '${labels.joinToString(" / ")}' paoa jayni; safe stop.")
                 } else verifyPostcondition(service, step.verifyText, labels.firstOrNull().orEmpty(), requireExact = step.isSensitiveByContent())
             }
             "tap_text_if_missing" -> {

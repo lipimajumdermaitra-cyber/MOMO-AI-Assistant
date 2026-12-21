@@ -13,7 +13,12 @@ data class ActionStep(
     val verifyText: String = ""
 ) {
     fun isSensitiveByContent(): Boolean {
-        if (type in setOf("send_whatsapp", "send_email", "make_call", "send_sms")) {
+        if (type in setOf(
+                "send_whatsapp", "send_email", "make_call", "send_sms",
+                "delete_file", "install_apk", "uninstall_app", "run_termux",
+                "reply_notification", "share_file"
+            )
+        ) {
             return true
         }
         val riskyLabels = Regex(

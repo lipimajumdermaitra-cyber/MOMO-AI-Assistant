@@ -107,6 +107,7 @@ object OverlayUiState {
     var listening by mutableStateOf(false)
     var speaking by mutableStateOf(false)
     var micLevel by mutableStateOf(0f)
+    var voiceCallActive by mutableStateOf(false)
     var wakePhraseEnabled by mutableStateOf(false)
     var ttsEnabled by mutableStateOf(true)
     var reducedMotion by mutableStateOf(false)
@@ -117,15 +118,26 @@ object OverlayUiState {
     var isRunning by mutableStateOf(false)
     var petDanceToken by mutableStateOf(0L)
     var petHopToken by mutableStateOf(0L)
+    var petSpinToken by mutableStateOf(0L)
+    var petWaveToken by mutableStateOf(0L)
+    var petLoveToken by mutableStateOf(0L)
+    var petNapToken by mutableStateOf(0L)
+    var wallBounceToken by mutableStateOf(0L)
+    var wallBounceImpact by mutableStateOf(0f)
+    var wallBounceHorizontal by mutableStateOf(true)
     var pendingPlan by mutableStateOf<ActionPlan?>(null)
     val messages = mutableStateListOf<ChatMessage>()
 
-    fun triggerPetDance() {
-        petDanceToken++
-    }
-
-    fun triggerPetHop() {
-        petHopToken++
+    fun triggerPetDance() { petDanceToken++ }
+    fun triggerPetHop() { petHopToken++ }
+    fun triggerPetSpin() { petSpinToken++ }
+    fun triggerPetWave() { petWaveToken++ }
+    fun triggerPetLove() { petLoveToken++ }
+    fun triggerPetNap() { petNapToken++ }
+    fun triggerWallBounce(impactSpeed: Float, horizontal: Boolean) {
+        wallBounceImpact = impactSpeed
+        wallBounceHorizontal = horizontal
+        wallBounceToken++
     }
 
     fun addMessage(role: MessageRole, text: String, status: MessageStatus = MessageStatus.COMPLETED): String {
@@ -155,6 +167,7 @@ fun MomoOverlayContent(
     onStopSpeech: () -> Unit,
     onCancelRequest: () -> Unit,
     onToggleMute: () -> Unit,
+    onToggleVoiceCall: () -> Unit = {},
     onToggleWakePhrase: () -> Unit,
     onAnalyzeScreen: () -> Unit,
     onClearContext: () -> Unit,
@@ -163,7 +176,8 @@ fun MomoOverlayContent(
     onCancel: () -> Unit,
     onClose: () -> Unit,
     onDrag: (Float, Float) -> Unit,
-    onDragEnd: () -> Unit = {}
+    onDragEnd: () -> Unit = {},
+    onFling: (Float, Float) -> Unit = { _, _ -> }
 ) {
     val showPanel = state.panelExpanded || state.pendingPlan != null
     val activeState = state.assistantState
@@ -205,6 +219,7 @@ fun MomoOverlayContent(
                 onStopSpeech = onStopSpeech,
                 onCancelRequest = onCancelRequest,
                 onToggleMute = onToggleMute,
+                onToggleVoiceCall = onToggleVoiceCall,
                 onToggleWakePhrase = onToggleWakePhrase,
                 onAnalyzeScreen = onAnalyzeScreen,
                 onClearContext = onClearContext,
@@ -260,10 +275,18 @@ fun MomoOverlayContent(
             reducedMotion = state.reducedMotion,
             petDanceToken = state.petDanceToken,
             petHopToken = state.petHopToken,
+            petSpinToken = state.petSpinToken,
+            petWaveToken = state.petWaveToken,
+            petLoveToken = state.petLoveToken,
+            petNapToken = state.petNapToken,
+            wallBounceToken = state.wallBounceToken,
+            wallBounceImpact = state.wallBounceImpact,
+            wallBounceHorizontal = state.wallBounceHorizontal,
             onTap = onMic,
             onOpenPanel = onTogglePanel,
             onDrag = onDrag,
-            onDragEnd = onDragEnd
+            onDragEnd = onDragEnd,
+            onFling = onFling
         )
     }
 }
@@ -279,20 +302,31 @@ private fun MomoCharacterBadge(
     reducedMotion: Boolean,
     petDanceToken: Long,
     petHopToken: Long,
+    petSpinToken: Long,
+    petWaveToken: Long,
+    petLoveToken: Long,
+    petNapToken: Long,
+    wallBounceToken: Long,
+    wallBounceImpact: Float,
+    wallBounceHorizontal: Boolean,
     onTap: () -> Unit,
     onOpenPanel: () -> Unit,
     onDrag: (Float, Float) -> Unit,
-    onDragEnd: () -> Unit
+    onDragEnd: () -> Unit,
+    onFling: (Float, Float) -> Unit
 ) {
     val petSim = remember { MomoLivingPetSim() }
     val haptics = LocalHapticFeedback.current
     var frameTick by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(petDanceToken) {
-        if (petDanceToken > 0L) petSim.celebrate()
-    }
-    LaunchedEffect(petHopToken) {
-        if (petHopToken > 0L) petSim.onInteraction(withHop = true, spawnSparkles = true)
+    LaunchedEffect(petDanceToken) { if (petDanceToken > 0L) petSim.celebrate() }
+    LaunchedEffect(petHopToken) { if (petHopToken > 0L) petSim.onInteraction(withHop = true, spawnSparkles = true) }
+    LaunchedEffect(petSpinToken) { if (petSpinToken > 0L) petSim.spin() }
+    LaunchedEffect(petWaveToken) { if (petWaveToken > 0L) petSim.wave() }
+    LaunchedEffect(petLoveToken) { if (petLoveToken > 0L) petSim.love() }
+    LaunchedEffect(petNapToken) { if (petNapToken > 0L) petSim.nap() }
+    LaunchedEffect(wallBounceToken) {
+        if (wallBounceToken > 0L) petSim.onWallBounce(wallBounceImpact, wallBounceHorizontal)
     }
 
     LaunchedEffect(reducedMotion, activeState, emotion) {
@@ -376,15 +410,18 @@ private fun MomoCharacterBadge(
                         petSim.onDragStart()
                     },
                     onDragEnd = {
-                        petSim.onDragEnd()
+                        val (vx, vy) = petSim.onDragEnd()
                         onDragEnd()
+                        if (kotlin.math.hypot(vx, vy) > 220f) {
+                            onFling(vx, vy)
+                        }
                     },
                     onDragCancel = {
                         petSim.onDragEnd()
                     },
                     onDrag = { change, drag ->
                         change.consume()
-                        petSim.onDragDelta(drag.x, drag.y)
+                        petSim.onDragDelta(drag.x, drag.y, 0.016f)
                         onDrag(drag.x, drag.y)
                     }
                 )
@@ -519,6 +556,7 @@ private fun MomoCharacterBadge(
                         hopOffsetY = hopY,
                         squash = petSim.squash.v,
                         tiltDeg = rotZ,
+                        spinDeg = petSim.spinDeg,
                         antennaDeg = petSim.antenna.v,
                         legsDeg = petSim.legs.v,
                         waveAmount = petSim.waveAmount,
@@ -559,6 +597,7 @@ private fun MomoChatPanel(
     onStopSpeech: () -> Unit,
     onCancelRequest: () -> Unit,
     onToggleMute: () -> Unit,
+    onToggleVoiceCall: () -> Unit,
     onToggleWakePhrase: () -> Unit,
     onAnalyzeScreen: () -> Unit,
     onClearContext: () -> Unit,
@@ -798,13 +837,13 @@ private fun MomoChatPanel(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 MiniButton(
-                    text = if (state.listening) "Stop" else "Voice",
-                    active = state.listening,
+                    text = if (state.voiceCallActive) "End Call" else "Call",
+                    active = state.voiceCallActive,
                     modifier = Modifier.weight(1f),
-                    onClick = onMic
+                    onClick = onToggleVoiceCall
                 )
                 MiniButton(
-                    text = if (state.speaking) "Quiet" else if (state.ttsEnabled) "TTS ON" else "Muted",
+                    text = if (state.speaking) "Quiet" else if (state.ttsEnabled) "TTS" else "Mute",
                     active = state.speaking,
                     modifier = Modifier.weight(1f),
                     onClick = { if (state.speaking) onStopSpeech() else onToggleMute() }

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.momo.assistant.R
 import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.data.AssistantSettings
+import com.momo.assistant.data.SecurePrefs
 import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.OverlaySize
 import com.momo.assistant.state.VoiceLanguage
@@ -71,21 +72,24 @@ private val WarnAmber = Color(0xFFB45309)
 
 @Composable
 fun MainScreen(
-    initialApiKey: String,
+    initialApiKeys: Map<SecurePrefs.ApiSlot, String>,
+    lockedSlots: Map<SecurePrefs.ApiSlot, Boolean>,
     capabilities: DeviceControl.CapabilityStatus,
     automationCount: Int,
     permissionRevision: Int,
     syncedContactCount: Int,
     settings: AssistantSettings.Snapshot = AssistantSettings.Snapshot(),
     assistantRunning: Boolean = false,
-    onSaveKey: (String) -> Unit,
-    onClearKey: () -> Unit,
+    onSaveKey: (SecurePrefs.ApiSlot, String) -> Unit,
+    onClearKey: (SecurePrefs.ApiSlot) -> Unit,
+    onToggleSlotLock: (SecurePrefs.ApiSlot, Boolean) -> Unit = { _, _ -> },
     onStartAssistant: () -> Unit,
     onStopAssistant: () -> Unit = {},
     onGrantAllRuntimePermissions: () -> Unit = {},
     onOpenOverlaySettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenAllFilesSettings: () -> Unit = {},
+    onOpenNotificationAccess: () -> Unit = {},
     onSyncContacts: () -> Unit,
     onSelectOverlaySize: (OverlaySize) -> Unit = {},
     onSelectCharacterStyle: (CharacterStyle) -> Unit = {},
@@ -96,7 +100,8 @@ fun MainScreen(
     onToggleReducedMotion: (Boolean) -> Unit = {}
 ) {
     val permissionRefreshKey = remember(permissionRevision) { permissionRevision }
-    var apiKey by remember(initialApiKey) { mutableStateOf(initialApiKey) }
+    var activeSlot by remember { mutableStateOf(SecurePrefs.ApiSlot.GEMINI_PRIMARY) }
+    var apiKey by remember(activeSlot, initialApiKeys) { mutableStateOf(initialApiKeys[activeSlot].orEmpty()) }
     var savedMessage by remember { mutableStateOf("") }
 
     Surface(modifier = Modifier.fillMaxSize(), color = CanvasWhite) {
@@ -191,15 +196,47 @@ fun MainScreen(
                 StatusTile("ACTIONS", "${maxOf(automationCount, 1000)}+", true, Modifier.weight(1f))
             }
 
-            // 01: Gemini API Key
-            SectionTitle("01", "Connect MOMO's Brain", "Encrypted locally with Android Keystore AES-GCM.")
+            // 01: 4 Encrypted API Key Slots
+            SectionTitle("01", "AI Provider Vault (4 Slots)", "All 4 keys are encrypted on-device with Android Keystore AES-GCM.")
             CleanCard {
-                Text("Gemini API Key", color = InkText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SecurePrefs.ApiSlot.entries.chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { slot ->
+                                val selected = activeSlot == slot
+                                val configured = initialApiKeys[slot].orEmpty().isNotBlank()
+                                val isLocked = lockedSlots[slot] == true
+                                OutlinedButton(
+                                    onClick = { activeSlot = slot; savedMessage = "" },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, if (selected) Crimson else RoseBorder),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (selected) CrimsonSoft else CanvasWhite,
+                                        contentColor = if (selected) Crimson else InkText
+                                    )
+                                ) {
+                                    Text(
+                                        text = (if (isLocked) "🔒 " else if (configured) "✓ " else "") + slot.title.substringAfter("· "),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                val isSlotLocked = lockedSlots[activeSlot] == true
+                Text(activeSlot.title, color = InkText, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                Text(activeSlot.purpose, color = MutedText, fontSize = 10.5.sp)
                 OutlinedTextField(
                     value = apiKey,
-                    onValueChange = { apiKey = it; savedMessage = "" },
+                    onValueChange = { if (!isSlotLocked) { apiKey = it; savedMessage = "" } },
+                    enabled = !isSlotLocked,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Paste your Gemini API key") },
+                    label = { Text(if (isSlotLocked) "Slot locked (unlock to edit)" else "Paste ${activeSlot.title.substringAfter("· ")} key") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     shape = RoundedCornerShape(14.dp),
@@ -212,25 +249,34 @@ fun MainScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            if (apiKey.isNotBlank()) {
-                                onSaveKey(apiKey.trim())
-                                savedMessage = "API key securely encrypted & saved."
-                            } else savedMessage = "API key cannot be blank."
+                            if (apiKey.isNotBlank() && !apiKey.startsWith("••••")) {
+                                onSaveKey(activeSlot, apiKey.trim())
+                                savedMessage = "${activeSlot.title} securely encrypted & saved."
+                            } else savedMessage = "Paste a valid API key first."
                         },
+                        enabled = !isSlotLocked,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = Crimson),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("Save Key", fontWeight = FontWeight.Bold) }
                     OutlinedButton(
-                        onClick = { apiKey = ""; onClearKey(); savedMessage = "Saved key cleared." },
+                        onClick = { apiKey = ""; onClearKey(activeSlot); savedMessage = "Slot cleared." },
+                        enabled = !isSlotLocked,
                         border = BorderStroke(1.dp, RoseBorder),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text("Clear", color = Crimson) }
                 }
+                if (activeSlot.lockable && initialApiKeys[activeSlot].orEmpty().isNotBlank()) {
+                    SettingSwitchRow(
+                        title = "Lock & Hide This Slot",
+                        subtitle = "Prevents accidental viewing or overwriting on this device.",
+                        checked = isSlotLocked,
+                        onCheckedChange = { onToggleSlotLock(activeSlot, it) }
+                    )
+                }
                 if (savedMessage.isNotBlank()) {
                     Text(savedMessage, color = Crimson, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                 }
-                Text("Engine: gemini-3.5-flash-lite", color = MutedText, fontSize = 11.sp)
             }
 
             // 02: Full Device Permissions & Control Matrix
@@ -275,7 +321,17 @@ fun MainScreen(
                     Text(if (capabilities.storageGranted) "Manage Storage Access" else "Allow Storage / All Files Access", color = Crimson)
                 }
 
-                PermissionLine("Microphone (Voice Commands)", capabilities.microphoneGranted, "Tap-to-talk & optional wake phrase")
+                PermissionLine("Notification Reader & Reply", capabilities.notificationReaderEnabled, "Read incoming notifications & reply when asked")
+                OutlinedButton(
+                    onClick = onOpenNotificationAccess,
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, RoseBorder),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (capabilities.notificationReaderEnabled) "Manage Notification Access" else "Enable Notification Access", color = Crimson)
+                }
+
+                PermissionLine("Microphone (Voice Commands)", capabilities.microphoneGranted, "Tap-to-talk & Live Voice Call")
                 PermissionLine("Phone Calls & Dialer", capabilities.phoneGranted, "Call contacts after confirmation")
                 PermissionLine("Notifications", capabilities.notificationsGranted, "Foreground status & quick Stop control")
             }

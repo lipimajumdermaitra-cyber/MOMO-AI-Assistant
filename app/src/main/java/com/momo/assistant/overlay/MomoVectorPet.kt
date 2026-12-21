@@ -48,6 +48,7 @@ object MomoVectorPetRenderer {
         hopOffsetY: Float,
         squash: Float,
         tiltDeg: Float,
+        spinDeg: Float,
         antennaDeg: Float,
         legsDeg: Float,
         waveAmount: Float,
@@ -88,7 +89,7 @@ object MomoVectorPetRenderer {
 
         withTransform({
             translate(centerX, centerY + hopOffsetY)
-            rotate(tiltDeg, pivot = Offset.Zero)
+            rotate(tiltDeg + spinDeg, pivot = Offset.Zero)
             scale(sx, sy, pivot = Offset.Zero)
         }) {
             // 1) Bouncing/dangling feet driven by legs spring

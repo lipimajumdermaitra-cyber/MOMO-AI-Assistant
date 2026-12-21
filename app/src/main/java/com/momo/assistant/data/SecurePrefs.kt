@@ -10,28 +10,44 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Stores the user's Gemini key encrypted with an Android Keystore AES-GCM key. */
+/**
+ * Stores all 4 AI provider API keys encrypted on-device with Android Keystore AES-GCM.
+ * Keys never leave the phone except to their respective HTTPS provider endpoints, and are
+ * never committed to source control or bundled in the APK.
+ */
 object SecurePrefs {
+    enum class ApiSlot(
+        val id: String,
+        val title: String,
+        val purpose: String,
+        val lockable: Boolean
+    ) {
+        GEMINI_PRIMARY("api", "Slot 1 · Gemini Primary", "Chat, Vision, Screen & Action Planning", false),
+        GEMINI_LIVE_CALL("gemini_live", "Slot 2 · Gemini Live Call", "Real-time Voice Call & Image Gen", true),
+        GROQ_SUPPORT("groq", "Slot 3 · Groq External Support", "Ultra-fast fallback & external reasoning", true),
+        MANUS_CODING("manus", "Slot 4 · Manus AI Coding", "HTML, Games, Websites & Termux coding", true)
+    }
+
     private const val STORE = "momo_private_store"
     private const val KEY_ALIAS = "momo_gemini_key_v1"
     private const val CIPHER = "AES/GCM/NoPadding"
     private const val ANDROID_KEY_STORE = "AndroidKeyStore"
 
-    fun saveApiKey(context: Context, apiKey: String) {
+    fun saveApiKey(context: Context, apiKey: String, slot: ApiSlot = ApiSlot.GEMINI_PRIMARY) {
         require(apiKey.isNotBlank()) { "API key cannot be empty." }
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
         val encrypted = cipher.doFinal(apiKey.trim().toByteArray(Charsets.UTF_8))
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
-            .putString("api_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString("api_ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString("${slot.id}_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString("${slot.id}_ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
             .apply()
     }
 
-    fun getApiKey(context: Context): String? {
+    fun getApiKey(context: Context, slot: ApiSlot = ApiSlot.GEMINI_PRIMARY): String? {
         val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-        val iv = prefs.getString("api_iv", null) ?: return null
-        val ciphertext = prefs.getString("api_ciphertext", null) ?: return null
+        val iv = prefs.getString("${slot.id}_iv", null) ?: return null
+        val ciphertext = prefs.getString("${slot.id}_ciphertext", null) ?: return null
         return runCatching {
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(
@@ -43,10 +59,26 @@ object SecurePrefs {
         }.getOrNull()
     }
 
-    fun clearApiKey(context: Context) {
+    fun clearApiKey(context: Context, slot: ApiSlot = ApiSlot.GEMINI_PRIMARY) {
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
-            .remove("api_iv").remove("api_ciphertext").apply()
+            .remove("${slot.id}_iv")
+            .remove("${slot.id}_ciphertext")
+            .remove("${slot.id}_locked")
+            .apply()
     }
+
+    fun setSlotLocked(context: Context, slot: ApiSlot, locked: Boolean) {
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+            .putBoolean("${slot.id}_locked", locked)
+            .apply()
+    }
+
+    fun isSlotLocked(context: Context, slot: ApiSlot): Boolean {
+        val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+        return prefs.getBoolean("${slot.id}_locked", false) && !getApiKey(context, slot).isNullOrBlank()
+    }
+
+    fun hasAnyKey(context: Context, slot: ApiSlot): Boolean = !getApiKey(context, slot).isNullOrBlank()
 
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }

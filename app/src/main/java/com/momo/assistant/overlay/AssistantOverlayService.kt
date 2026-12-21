@@ -68,10 +68,12 @@ class AssistantOverlayService : Service() {
     private var ttsWatchdogJob: Job? = null
     private var sfxPlayer: MomoSfxPlayer? = null
     private var activeRequestJob: Job? = null
+    private var flingJob: Job? = null
     private var audioFocusRequest: AudioFocusRequest? = null
 
     private val recentConversation = mutableListOf<String>()
     private var pendingUserRequest: String? = null
+    private var voiceCallActive = false
     private var wakePhraseEnabled = false
     private var listeningForWakePhrase = false
     private var awaitingWakeCommand = false
@@ -189,10 +191,15 @@ class AssistantOverlayService : Service() {
                         if (OverlayUiState.assistantState == AssistantState.SPEAKING) {
                             setAssistantState(AssistantState.IDLE)
                         }
-                        if (utteranceId == "momo_reply" && wakePhraseEnabled) {
-                            delay(350L)
-                            if (!wakePhraseEnabled) return@launch
-                            if (awaitingWakeCommand) startCommandListening() else scheduleWakePhraseRestart()
+                        if (utteranceId == "momo_reply") {
+                            if (voiceCallActive) {
+                                delay(260L)
+                                if (voiceCallActive && !OverlayUiState.busy) startCommandListening()
+                            } else if (wakePhraseEnabled) {
+                                delay(350L)
+                                if (!wakePhraseEnabled) return@launch
+                                if (awaitingWakeCommand) startCommandListening() else scheduleWakePhraseRestart()
+                            }
                         }
                     }
                 }
@@ -322,6 +329,7 @@ class AssistantOverlayService : Service() {
                     onStopSpeech = ::stopSpeaking,
                     onCancelRequest = ::cancelActiveRequest,
                     onToggleMute = ::toggleMute,
+                    onToggleVoiceCall = ::toggleVoiceCall,
                     onToggleWakePhrase = ::toggleWakePhrase,
                     onAnalyzeScreen = ::analyzeCurrentScreen,
                     onClearContext = ::clearConversationContext,
@@ -330,7 +338,8 @@ class AssistantOverlayService : Service() {
                     onCancel = ::cancelPendingPlan,
                     onClose = { stopSelf() },
                     onDrag = ::moveOverlay,
-                    onDragEnd = ::persistOverlayPosition
+                    onDragEnd = ::persistOverlayPosition,
+                    onFling = ::flingOverlay
                 )
             }
         }
@@ -349,14 +358,57 @@ class AssistantOverlayService : Service() {
     }
 
     private fun moveOverlay(dx: Float, dy: Float) {
-        val params = layoutParams ?: return
-        val view = overlayView ?: return
+        flingJob?.cancel()
+        applyOverlayStep(dx.toInt(), dy.toInt())
+    }
+
+    private fun applyOverlayStep(dx: Int, dy: Int): Pair<Boolean, Boolean> {
+        val params = layoutParams ?: return false to false
+        val view = overlayView ?: return false to false
         val (usableW, usableH, origin) = usableBounds()
         val maxX = (origin.first + usableW - view.width).coerceAtLeast(origin.first)
         val maxY = (origin.second + usableH - view.height).coerceAtLeast(origin.second)
-        params.x = (params.x + dx.toInt()).coerceIn(origin.first, maxX)
-        params.y = (params.y + dy.toInt()).coerceIn(origin.second, maxY)
+        val rawX = params.x + dx
+        val rawY = params.y + dy
+        val hitX = rawX <= origin.first || rawX >= maxX
+        val hitY = rawY <= origin.second || rawY >= maxY
+        params.x = rawX.coerceIn(origin.first, maxX)
+        params.y = rawY.coerceIn(origin.second, maxY)
         runCatching { windowManager.updateViewLayout(view, params) }
+        return hitX to hitY
+    }
+
+    private fun flingOverlay(vxInit: Float, vyInit: Float) {
+        flingJob?.cancel()
+        flingJob = scope.launch {
+            var vx = vxInit
+            var vy = vyInit
+            var bouncedOnce = false
+            val dt = 0.016f
+            repeat(85) {
+                val (hitX, hitY) = applyOverlayStep((vx * dt).toInt(), (vy * dt).toInt())
+                if (hitX && kotlin.math.abs(vx) > 120f) {
+                    if (!bouncedOnce) {
+                        OverlayUiState.triggerWallBounce(kotlin.math.abs(vx), horizontal = true)
+                        bouncedOnce = true
+                    }
+                    vx = -vx * 0.56f
+                }
+                if (hitY && kotlin.math.abs(vy) > 120f) {
+                    if (!bouncedOnce) {
+                        OverlayUiState.triggerWallBounce(kotlin.math.abs(vy), horizontal = false)
+                        bouncedOnce = true
+                    }
+                    vy = -vy * 0.56f
+                }
+                vx *= 0.91f
+                vy *= 0.91f
+                if (kotlin.math.hypot(vx, vy) < 35f) return@launch
+                delay(16L)
+            }
+        }.also { job ->
+            job.invokeOnCompletion { persistOverlayPosition() }
+        }
     }
 
     private fun clampCurrentOverlayIntoBounds() {
@@ -613,6 +665,31 @@ class AssistantOverlayService : Service() {
         startCommandListening()
     }
 
+    private fun toggleVoiceCall() {
+        if (voiceCallActive) {
+            voiceCallActive = false
+            OverlayUiState.voiceCallActive = false
+            runCatching { speechRecognizer?.cancel() }
+            recognizerSessionActive = false
+            stopSpeaking()
+            setAssistantState(AssistantState.IDLE)
+            OverlayUiState.message = "Live Voice Call ended."
+            sfxPlayer?.play(MomoSfxPlayer.Cue.VOICE_STOP)
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            OverlayUiState.message = "Microphone permission allow koro."
+            return
+        }
+        voiceCallActive = true
+        OverlayUiState.voiceCallActive = true
+        wakePhraseEnabled = false
+        OverlayUiState.wakePhraseEnabled = false
+        OverlayUiState.message = "Live Voice Call ON — bolo, ami shunchi!"
+        sfxPlayer?.play(MomoSfxPlayer.Cue.START)
+        startCommandListening()
+    }
+
     private fun toggleWakePhrase() {
         if (wakePhraseEnabled) {
             wakePhraseEnabled = false
@@ -836,6 +913,26 @@ class AssistantOverlayService : Service() {
             OverlayUiState.triggerPetDance()
             OverlayUiState.emotion = "cheering"
             val reply = "Yay! Dekho ami naachchi! ♪(´▽｀)"
+            OverlayUiState.message = reply
+            OverlayUiState.addMessage(MessageRole.ASSISTANT, reply, MessageStatus.COMPLETED)
+            sfxPlayer?.play(MomoSfxPlayer.Cue.SUCCESS)
+            speak(reply)
+            return
+        }
+        if (Regex("\\b(spin|flip|twirl)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            OverlayUiState.triggerPetSpin()
+            OverlayUiState.emotion = "laughing"
+            val reply = "Wheee! 360° spin! (ﾉ◕ヮ◕)ﾉ*:・ﾟ✧"
+            OverlayUiState.message = reply
+            OverlayUiState.addMessage(MessageRole.ASSISTANT, reply, MessageStatus.COMPLETED)
+            sfxPlayer?.play(MomoSfxPlayer.Cue.SUCCESS)
+            speak(reply)
+            return
+        }
+        if (Regex("\\b(wave|say hi)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            OverlayUiState.triggerPetWave()
+            OverlayUiState.emotion = "happy"
+            val reply = "Hii! Ami ekhane achi! (•◡•)ﾉ"
             OverlayUiState.message = reply
             OverlayUiState.addMessage(MessageRole.ASSISTANT, reply, MessageStatus.COMPLETED)
             sfxPlayer?.play(MomoSfxPlayer.Cue.SUCCESS)
@@ -1107,10 +1204,12 @@ class AssistantOverlayService : Service() {
 
     override fun onDestroy() {
         wakePhraseEnabled = false
+        voiceCallActive = false
         listeningForWakePhrase = false
         awaitingWakeCommand = false
         speechStartJob?.cancel()
         ttsWatchdogJob?.cancel()
+        flingJob?.cancel()
         activeRequestJob?.cancel()
         activeRequestJob = null
         scope.cancel()
@@ -1137,6 +1236,7 @@ class AssistantOverlayService : Service() {
         OverlayUiState.panelExpanded = false
         OverlayUiState.pendingPlan = null
         OverlayUiState.wakePhraseEnabled = false
+        OverlayUiState.voiceCallActive = false
         OverlayUiState.assistantState = AssistantState.IDLE
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

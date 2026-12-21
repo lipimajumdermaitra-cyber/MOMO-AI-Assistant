@@ -50,7 +50,7 @@ class PetParticle {
     var color: Color = Color.White
 }
 
-enum class PetTrick { NONE, HOP, WIGGLE, DANCE, WAVE, YAWN }
+enum class PetTrick { NONE, HOP, WIGGLE, DANCE, WAVE, YAWN, SPIN, LOVE }
 
 /**
  * AntiGem-inspired living AI pet simulation for MOMO.
@@ -86,6 +86,8 @@ class MomoLivingPetSim {
         private set
     var activeTrick: PetTrick = PetTrick.NONE
         private set
+    var spinDeg: Float = 0f
+        private set
     var waveAmount: Float = 0f
         private set
     var yawnAmount: Float = 0f
@@ -96,7 +98,10 @@ class MomoLivingPetSim {
     private var lastInteraction: Float = 0f
     private var nextTrickAt: Float = 10f
     private var nextZzzAt: Float = 0f
-    private var dragVx: Float = 0f
+    var dragVx: Float = 0f
+        private set
+    var dragVy: Float = 0f
+        private set
     private var shakeFlips: Float = 0f
     private var lastDragSign: Int = 0
     private var lastEmotion: String = "happy"
@@ -122,13 +127,17 @@ class MomoLivingPetSim {
 
     fun onDragStart() {
         held = true
+        dragVx = 0f
+        dragVy = 0f
         onInteraction(withHop = false, spawnSparkles = false)
         squash.impulse(-2.0f)
         antenna.impulse(-160f)
     }
 
-    fun onDragDelta(dx: Float, dy: Float) {
-        dragVx = dragVx * 0.58f + dx * 30f
+    fun onDragDelta(dx: Float, dy: Float, dt: Float = 0.016f) {
+        val safeDt = dt.coerceIn(0.004f, 0.05f)
+        dragVx = dragVx * 0.55f + (dx / safeDt) * 0.45f
+        dragVy = dragVy * 0.55f + (dy / safeDt) * 0.45f
         val sign = when {
             dx > 7f -> 1
             dx < -7f -> -1
@@ -147,12 +156,54 @@ class MomoLivingPetSim {
         }
     }
 
-    fun onDragEnd() {
+    fun onDragEnd(): Pair<Float, Float> {
         held = false
         lastDragSign = 0
         lastInteraction = time
         squash.impulse(2.6f)
-        antenna.impulse(-dragVx * 0.25f)
+        antenna.impulse(-dragVx * 0.12f)
+        val throwVx = dragVx.coerceIn(-2600f, 2600f)
+        val throwVy = dragVy.coerceIn(-2600f, 2600f)
+        dragVx = 0f
+        dragVy = 0f
+        return throwVx to throwVy
+    }
+
+    fun onWallBounce(impactSpeed: Float, horizontal: Boolean) {
+        val strength = (impactSpeed / 450f).coerceIn(1.2f, 4.5f)
+        squash.impulse(if (horizontal) -strength else strength)
+        tilt.impulse(if (horizontal) strength * 45f else 0f)
+        antenna.impulse(strength * 140f)
+        spawnBurst(PetParticleKind.SPARKLE, count = 3, color = Color(0xFFD92332))
+    }
+
+    fun spin() {
+        onInteraction(withHop = true, spawnSparkles = true)
+        activeTrick = PetTrick.SPIN
+        trickTime = 0f
+        trickDuration = 0.75f
+        spawnBurst(PetParticleKind.SPARKLE, count = 4, color = Color(0xFFF59E0B))
+    }
+
+    fun wave() {
+        onInteraction(withHop = false, spawnSparkles = true)
+        activeTrick = PetTrick.WAVE
+        trickTime = 0f
+        trickDuration = 1.25f
+    }
+
+    fun love() {
+        onInteraction(withHop = true, spawnSparkles = false)
+        activeTrick = PetTrick.LOVE
+        trickTime = 0f
+        trickDuration = 1.5f
+        spawnBurst(PetParticleKind.HEART, count = 6, color = Color(0xFFFF4D5A))
+    }
+
+    fun nap() {
+        sleeping = true
+        activeTrick = PetTrick.NONE
+        spawnZzz()
     }
 
     fun hop(speed: Float = 195f) {
@@ -218,7 +269,8 @@ class MomoLivingPetSim {
             return
         }
 
-        dragVx *= max(0f, 1f - dt * 10f)
+        dragVx *= max(0f, 1f - dt * 6f)
+        dragVy *= max(0f, 1f - dt * 6f)
         shakeFlips = max(0f, shakeFlips - dt * 1.4f)
 
         // Gravity hop physics
@@ -238,6 +290,7 @@ class MomoLivingPetSim {
         // Active trick progression
         waveAmount = 0f
         yawnAmount = 0f
+        spinDeg = 0f
         if (activeTrick != PetTrick.NONE) {
             trickTime += dt
             val p = (trickTime / max(trickDuration, 0.01f)).coerceIn(0f, 1f)
@@ -250,6 +303,13 @@ class MomoLivingPetSim {
                         waveAmount = sin(trickTime * 11f) * 0.5f + 0.5f
                         if (hopOffsetY == 0f && (trickTime * 2.5f).toInt() % 2 == 0) hop(135f)
                     }
+                    PetTrick.SPIN -> {
+                        val eased = 1f - (1f - p) * (1f - p)
+                        spinDeg = 360f * eased
+                    }
+                    PetTrick.LOVE -> {
+                        waveAmount = sin(p * 3.14159f) * 0.7f
+                    }
                     PetTrick.WAVE -> waveAmount = sin(p * 3.14159f)
                     PetTrick.YAWN -> yawnAmount = sin(p * 3.14159f)
                     else -> Unit
@@ -259,7 +319,7 @@ class MomoLivingPetSim {
 
         // Damped springs (AntiGem PetSim feel: body lean, springy antenna lag, dangling legs)
         val tiltTarget = when {
-            held -> (dragVx * 0.052f).coerceIn(-28f, 28f)
+            held -> (dragVx * 0.022f).coerceIn(-28f, 28f)
             isDizzy -> sin(time * 22f) * 16f
             activeTrick == PetTrick.DANCE -> sin(trickTime * 11f) * 15f
             activeTrick == PetTrick.WIGGLE -> sin(trickTime * 16f) * 11f
@@ -269,13 +329,13 @@ class MomoLivingPetSim {
         tilt.step(tiltTarget, stiffness = 165f, damping = 11f, dt = dt)
 
         val antennaTarget = when {
-            held -> (-dragVx * 0.065f).coerceIn(-36f, 36f)
+            held -> (-dragVx * 0.028f).coerceIn(-36f, 36f)
             activeTrick == PetTrick.DANCE -> -sin(trickTime * 11f) * 22f
             else -> sin(time * 2.6f) * 7f
         }
         antenna.step(antennaTarget, stiffness = 95f, damping = 5.2f, dt = dt)
 
-        val legsTarget = if (held) (dragVx * 0.08f).coerceIn(-40f, 40f) else 0f
+        val legsTarget = if (held) (dragVx * 0.035f).coerceIn(-40f, 40f) else 0f
         legs.step(legsTarget, stiffness = 115f, damping = 6.2f, dt = dt)
 
         val breathTarget = when {
