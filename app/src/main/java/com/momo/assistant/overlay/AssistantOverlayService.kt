@@ -1111,7 +1111,7 @@ class AssistantOverlayService : Service() {
         }
 
         val isInstagramWorkflow = Regex("insta(gram)?", RegexOption.IGNORE_CASE).containsMatchIn(originalRequest) &&
-            Regex("follow|like|comment|gif|share|shear|reel|ফলো|লাইক|কমেন্ট|শেয়ার|শেয়ার", RegexOption.IGNORE_CASE)
+            Regex("follow|fol+o[nw]?|follw|like|comment|gif|share|shear|reel|ফলো|লাইক|কমেন্ট|শেয়ার|শেয়ার", RegexOption.IGNORE_CASE)
                 .containsMatchIn(originalRequest)
 
         val result = if (isInstagramWorkflow && humanApproved) {

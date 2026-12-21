@@ -265,11 +265,19 @@ object ActionExecutor {
                         delay(280L)
                         break
                     }
+                    if (!nextStep.isSensitiveByContent()) {
+                        completed += "Note: ${nextStep.type}('${nextStep.target}') did not match (${result.message}); inspect current screen and pick exact visible control."
+                        delay(200L)
+                        break
+                    }
                     return "Instagram workflow safe stop: ${result.message}"
                 }
 
                 if (nextStep.type == "wait_for_app" && nextStep.target.equals("com.instagram.android", true)) {
                     instagramVerified = true
+                }
+                if (nextStep.type == "tap_search_result") {
+                    targetProfileVerified = true
                 }
                 if (nextStep.type == "wait_for_text" &&
                     (nextStep.target.equals(handle, ignoreCase = true) || nextStep.target.equals(normalizedUsername, ignoreCase = true))
@@ -307,7 +315,7 @@ object ActionExecutor {
         val previewText = approvedPlan.steps.joinToString(" ") { "${it.type} ${it.target} ${it.value} ${it.description}" }.lowercase()
 
         val kind = when {
-            Regex("follow|ফলো").containsMatchIn(candidateText) -> "follow"
+            Regex("follow|fol+o[nw]?|follw|ফলো").containsMatchIn(candidateText) -> "follow"
             Regex("like|লাইক").containsMatchIn(candidateText) -> "like"
             Regex("gif|স্টিকার|sticker").containsMatchIn(candidateText) -> "gif"
             Regex("comment|কমেন্ট|post|reply").containsMatchIn(candidateText) -> "comment"
@@ -317,11 +325,12 @@ object ActionExecutor {
                 Regex("comment|কমেন্ট").containsMatchIn(request) -> "comment"
                 else -> "share"
             }
+            candidate.type == "tap_first" && Regex("gif").containsMatchIn(request) -> "gif"
             else -> ""
         }
         if (kind.isBlank()) return false
         val requested = when (kind) {
-            "follow" -> Regex("follow|ফলো").containsMatchIn(request)
+            "follow" -> Regex("follow|fol+o[nw]?|follw|ফলো").containsMatchIn(request)
             "like" -> Regex("like|লাইক").containsMatchIn(request)
             "comment" -> Regex("comment|কমেন্ট").containsMatchIn(request)
             "gif" -> Regex("gif|comment|কমেন্ট").containsMatchIn(request)
@@ -329,7 +338,7 @@ object ActionExecutor {
             else -> false
         }
         val preApproved = when (kind) {
-            "follow" -> Regex("follow|ফলো").containsMatchIn(previewText)
+            "follow" -> Regex("follow|fol+o[nw]?|follw|ফলো").containsMatchIn(previewText)
             "like" -> Regex("like|লাইক").containsMatchIn(previewText)
             "comment" -> Regex("comment|কমেন্ট|post|type_text|send").containsMatchIn(previewText)
             "gif" -> Regex("gif|comment|কমেন্ট|send|type_text").containsMatchIn(previewText)
