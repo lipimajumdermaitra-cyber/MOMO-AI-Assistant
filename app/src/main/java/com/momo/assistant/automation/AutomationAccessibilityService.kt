@@ -447,7 +447,7 @@ class AutomationAccessibilityService : AccessibilityService() {
                 collectEditableNodes(root, editables, 0)
                 val unique = editables.singleOrNull()
                     ?: editables.firstOrNull { it.isFocused }
-                    ?: if (editables.size == 1) editables.first() else null
+                    ?: editables.lastOrNull()
                 if (unique != null) {
                     unique.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                     unique.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -456,6 +456,7 @@ class AutomationAccessibilityService : AccessibilityService() {
             } ?: continue
 
             if (!target.isEditable || !target.isEnabled || !target.isVisibleToUser) continue
+            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             val arguments = android.os.Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }

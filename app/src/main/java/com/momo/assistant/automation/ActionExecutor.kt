@@ -625,7 +625,7 @@ object ActionExecutor {
                     withContext(Dispatchers.Main) { service.clickVisibleText(step.target) }
                 }
                 if (!clicked) {
-                    StepResult(false, "10 bar try koreo '${step.target}' control paoa jayni; safe stop.")
+                    StepResult(false, "30 bar try koreo '${step.target}' control paoa jayni; safe stop.")
                 } else verifyPostcondition(service, step.verifyText, step.target, requireExact = step.isSensitiveByContent())
             }
             "tap_text_any" -> {
@@ -636,7 +636,7 @@ object ActionExecutor {
                     withContext(Dispatchers.Main) { service.clickAnyVisibleText(labels) }
                 }
                 if (!clicked) {
-                    StepResult(false, "10 bar try koreo kono matching control pai ni: ${labels.joinToString()}; safe stop.")
+                    StepResult(false, "30 bar try koreo kono matching control pai ni: ${labels.joinToString()}; safe stop.")
                 } else verifyPostcondition(service, step.verifyText, labels.joinToString(" / "), requireExact = step.isSensitiveByContent())
             }
             "tap_first" -> {
@@ -673,7 +673,7 @@ object ActionExecutor {
                         withContext(Dispatchers.Main) { service.clickAnyVisibleText(targets) }
                     }
                     if (!clicked) {
-                        StepResult(false, "10 bar try koreo '${step.target}' paoa jayni; safe stop.")
+                        StepResult(false, "30 bar try koreo '${step.target}' paoa jayni; safe stop.")
                     } else verifyPostcondition(service, step.verifyText, step.target, requireExact = step.isSensitiveByContent())
                 }
             }
@@ -685,7 +685,7 @@ object ActionExecutor {
                     withContext(Dispatchers.Main) { service.enterText(step.value, submit = submit) }
                 }
                 if (typed) StepResult(true, "Typed '${step.value.take(40)}'")
-                else StepResult(false, "10 bar try koreo editable input box paoa jayni; typing stop.")
+                else StepResult(false, "30 bar try koreo editable input box paoa jayni; typing stop.")
             }
             "scroll" -> withContext(Dispatchers.Main) {
                 val service = AutomationAccessibilityService.instance
