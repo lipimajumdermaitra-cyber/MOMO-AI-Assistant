@@ -770,9 +770,18 @@ private fun MomoChatPanel(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         MiniButton(text = "Confirm", active = true, modifier = Modifier.weight(1f), onClick = onConfirm)
+                        MiniButton(
+                            text = "Change",
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val firstStep = plan.steps.firstOrNull()
+                                state.input = firstStep?.value?.ifBlank { firstStep.target } ?: plan.reply
+                                onCancel()
+                            }
+                        )
                         MiniButton(text = "Cancel", modifier = Modifier.weight(1f), onClick = onCancel)
                     }
                 }

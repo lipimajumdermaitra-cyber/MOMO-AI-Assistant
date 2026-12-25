@@ -79,6 +79,8 @@ import com.momo.assistant.data.SafetyMode
 import com.momo.assistant.data.SecurePrefs
 import com.momo.assistant.mcp.McpClientManager
 import com.momo.assistant.memory.MemoryStore
+import com.momo.assistant.notifications.NotificationRuleEngine
+import com.momo.assistant.tasks.RoutinesManager
 import com.momo.assistant.tasks.TaskQueueManager
 import com.momo.assistant.tools.ToolRegistry
 import com.momo.assistant.state.CharacterStyle
@@ -752,8 +754,10 @@ fun MainScreen(
                 val memCount = remember { MemoryStore.listMemories(section5Context).size }
                 val mcpCount = remember { McpClientManager.listServers(section5Context).size }
                 val taskCount = remember { TaskQueueManager.listTasks(section5Context).size }
+                val routineCount = remember { RoutinesManager.listRoutines(section5Context).size }
+                val ruleCount = remember { NotificationRuleEngine.listRules(section5Context).size }
                 Text(
-                    "Native Tools: ${ToolRegistry.catalog.size} • Memories: $memCount • MCP Servers: $mcpCount • Queued Tasks: $taskCount",
+                    "Native Tools: ${ToolRegistry.catalog.size} • Routines: $routineCount • Notif Rules: $ruleCount • Memories: $memCount • MCP: $mcpCount • Tasks: $taskCount",
                     fontSize = 11.sp,
                     color = ReadyGreen,
                     fontWeight = FontWeight.SemiBold

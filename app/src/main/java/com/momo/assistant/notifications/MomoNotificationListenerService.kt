@@ -123,6 +123,19 @@ class MomoNotificationListenerService : NotificationListenerService() {
             recentItems.add(0, item)
             while (recentItems.size > 25) recentItems.removeAt(recentItems.lastIndex)
         }
+        val matched = NotificationRuleEngine.findMatchingRule(
+            NotificationRuleEngine.listRules(applicationContext),
+            item.appLabel,
+            item.packageName,
+            item.title,
+            item.text
+        )
+        if (matched != null) {
+            NotificationRuleEngine.recordMatch(applicationContext, matched, item.title)
+            if (matched.mode == NotificationRuleEngine.RuleMode.AUTO && item.canReply) {
+                replyToLatest(item.title, matched.replyTemplate)
+            }
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
