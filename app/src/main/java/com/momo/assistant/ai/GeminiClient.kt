@@ -6,6 +6,7 @@ import com.momo.assistant.automation.ActionExecutor
 import com.momo.assistant.automation.ActionPlan
 import com.momo.assistant.automation.ActionStep
 import com.momo.assistant.automation.DeviceControl
+import com.momo.assistant.catalog.MomoCatalog
 import com.momo.assistant.data.SecurePrefs
 import com.momo.assistant.notifications.MomoNotificationListenerService
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +104,7 @@ object GeminiClient {
             ?: throw IllegalStateException("Gemini API key nei. App-er Settings-e key save koro.")
 
         val capabilitySummary = DeviceControl.getCapabilities(context).summaryForPlanner()
+        val catalogSummary = MomoCatalog.activePromptContext(context)
         val appHint = DeviceControl.installedAppsHintForRequest(context, userText)
         val notifSummary = if (Regex("notif|message|mail|whatsapp|read", RegexOption.IGNORE_CASE).containsMatchIn(userText)) {
             MomoNotificationListenerService.listRecent(5)
@@ -112,6 +114,7 @@ object GeminiClient {
         } else ""
         val promptText = buildString {
             append(capabilitySummary).append("\n")
+            if (catalogSummary.isNotBlank()) append(catalogSummary).append("\n")
             if (appHint.isNotBlank()) append(appHint).append("\n")
             if (notifSummary.isNotBlank()) append("RECENT NOTIFICATIONS: ").append(notifSummary).append("\n")
             if (conversationContext.isNotBlank()) {

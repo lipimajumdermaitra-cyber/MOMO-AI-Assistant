@@ -294,6 +294,54 @@ object MomoVectorPetRenderer {
             val leftWave = if (!reducedMotion && assistantState == AssistantState.SPEAKING) -sin(time * 10f) * r * 0.06f else 0f
             drawHand(Offset(-r * 0.56f, r * 0.42f + leftWave), r * 0.17f, strokeW)
             drawHand(Offset(r * 0.56f, r * 0.42f + rightWave), r * 0.17f, strokeW)
+
+            // 9) Expressive Emotion VFX Overlays
+            if (!reducedMotion && !sleeping) {
+                val emo = emotion.lowercase()
+                when {
+                    assistantState == AssistantState.THINKING || emo.contains("think") || emo.contains("work") -> {
+                        for (i in 0..2) {
+                            val angle = time * 3.4f + i * 2.09f
+                            val dotX = cos(angle) * r * 0.92f
+                            val dotY = -r * 0.55f + sin(angle) * r * 0.22f
+                            drawCircle(
+                                color = Color(0xFF42E8D8).copy(alpha = 0.85f),
+                                radius = r * 0.065f,
+                                center = Offset(dotX, dotY)
+                            )
+                        }
+                    }
+                    emo.contains("angry") -> {
+                        val puff = (sin(time * 7f) + 1f) * 0.5f
+                        drawCircle(
+                            color = Color(0xFFFF6B7A).copy(alpha = 0.55f + puff * 0.35f),
+                            radius = r * (0.09f + puff * 0.04f),
+                            center = Offset(r * 0.68f, -r * 0.48f - puff * r * 0.10f)
+                        )
+                    }
+                    emo.contains("cry") || emo.contains("sad") -> {
+                        val dropY = (time * 1.4f % 1f) * r * 0.24f
+                        drawCircle(
+                            color = Color(0xFF60A5FA).copy(alpha = 0.85f),
+                            radius = r * 0.055f,
+                            center = Offset(-r * 0.34f, r * 0.20f + dropY)
+                        )
+                    }
+                    emo.contains("cheer") || emo.contains("love") || emo.contains("happy") -> {
+                        val pulse = (sin(time * 5f) + 1f) * 0.5f
+                        drawCircle(
+                            color = Color(0xFFFFD166).copy(alpha = 0.55f + pulse * 0.35f),
+                            radius = r * 0.06f,
+                            center = Offset(-r * 0.78f, -r * 0.32f - pulse * r * 0.08f)
+                        )
+                        drawCircle(
+                            color = Color(0xFFFF6B8B).copy(alpha = 0.55f + pulse * 0.35f),
+                            radius = r * 0.06f,
+                            center = Offset(r * 0.78f, -r * 0.28f - pulse * r * 0.08f)
+                        )
+                    }
+                }
+            }
         }
     }
 

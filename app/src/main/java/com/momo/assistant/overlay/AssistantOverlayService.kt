@@ -69,6 +69,7 @@ class AssistantOverlayService : Service() {
     private var sfxPlayer: MomoSfxPlayer? = null
     private var activeRequestJob: Job? = null
     private var flingJob: Job? = null
+    private var screenWatchJob: Job? = null
     private var audioFocusRequest: AudioFocusRequest? = null
 
     private val recentConversation = mutableListOf<String>()
@@ -100,6 +101,7 @@ class AssistantOverlayService : Service() {
 
         attachOverlay()
         createSpeechRecognizer()
+        startAllTimeScreenWatch()
         sfxPlayer?.play(MomoSfxPlayer.Cue.START)
     }
 
@@ -128,6 +130,25 @@ class AssistantOverlayService : Service() {
         OverlayUiState.characterStyle = settings.characterStyle
         OverlayUiState.ttsEnabled = settings.ttsEnabled
         OverlayUiState.reducedMotion = settings.reducedMotion
+        OverlayUiState.allTimeScreenAnalysis = settings.allTimeScreenAnalysis
+    }
+
+    private fun startAllTimeScreenWatch() {
+        screenWatchJob?.cancel()
+        screenWatchJob = scope.launch {
+            while (isActive) {
+                if (settings.allTimeScreenAnalysis && !OverlayUiState.busy) {
+                    val acc = AutomationAccessibilityService.instance
+                    if (acc != null) {
+                        val pkg = acc.foregroundPackageName().orEmpty()
+                        val text = acc.readVisibleText()
+                        if (pkg.isNotBlank()) OverlayUiState.liveForegroundApp = pkg
+                        if (text.isNotBlank()) OverlayUiState.liveScreenSummary = text.take(4000)
+                    }
+                }
+                delay(2_500L)
+            }
+        }
     }
 
     private fun setAssistantState(target: AssistantState) {
@@ -958,9 +979,14 @@ class AssistantOverlayService : Service() {
         OverlayUiState.message = "Thinking…"
         activeRequestJob = scope.launch {
             try {
-                val screenText = if (needsScreenContext(text)) {
-                    AutomationAccessibilityService.instance?.readVisibleText().orEmpty()
-                } else ""
+                val screenText = when {
+                    needsScreenContext(text) -> AutomationAccessibilityService.instance?.readVisibleText().orEmpty()
+                    settings.allTimeScreenAnalysis -> {
+                        AutomationAccessibilityService.instance?.readVisibleText()?.take(4000)
+                            ?: OverlayUiState.liveScreenSummary
+                    }
+                    else -> ""
+                }
                 val contactContext = ContactDirectory.contextForRequest(applicationContext, text)
                 OverlayUiState.contactsCount = ContactDirectory.cachedCount()
                 val contextHistory = (recentConversation.takeLast(12) + listOf(contactContext).filter { it.isNotBlank() }).joinToString("\n")

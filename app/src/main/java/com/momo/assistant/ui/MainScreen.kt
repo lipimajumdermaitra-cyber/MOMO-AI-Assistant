@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,23 +18,45 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,12 +71,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.momo.assistant.R
+import com.momo.assistant.auth.MomoAuthManager
 import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.data.AssistantSettings
 import com.momo.assistant.data.SecurePrefs
 import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.OverlaySize
 import com.momo.assistant.state.VoiceLanguage
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 // Crisp Red + White Professional Theme
@@ -70,6 +95,7 @@ private val ReadyGreen = Color(0xFF15803D)
 private val ReadyBg = Color(0xFFDCFCE7)
 private val WarnAmber = Color(0xFFB45309)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     initialApiKeys: Map<SecurePrefs.ApiSlot, String>,
@@ -80,6 +106,9 @@ fun MainScreen(
     syncedContactCount: Int,
     settings: AssistantSettings.Snapshot = AssistantSettings.Snapshot(),
     assistantRunning: Boolean = false,
+    userSession: MomoAuthManager.GoogleUserSession? = null,
+    onSignOut: () -> Unit = {},
+    onSyncCatalogToCloud: (skills: List<String>, plugins: List<String>) -> Unit = { _, _ -> },
     onSaveKey: (SecurePrefs.ApiSlot, String) -> Unit,
     onClearKey: (SecurePrefs.ApiSlot) -> Unit,
     onToggleSlotLock: (SecurePrefs.ApiSlot, Boolean) -> Unit = { _, _ -> },
@@ -97,96 +126,221 @@ fun MainScreen(
     onToggleTts: (Boolean) -> Unit = {},
     onChangeTtsRate: (Float) -> Unit = {},
     onToggleSfx: (Boolean) -> Unit = {},
-    onToggleReducedMotion: (Boolean) -> Unit = {}
+    onToggleReducedMotion: (Boolean) -> Unit = {},
+    onToggleAllTimeScreenAnalysis: (Boolean) -> Unit = {}
 ) {
     val permissionRefreshKey = remember(permissionRevision) { permissionRevision }
     var activeSlot by remember { mutableStateOf(SecurePrefs.ApiSlot.GEMINI_PRIMARY) }
     var apiKey by remember(activeSlot, initialApiKeys) { mutableStateOf(initialApiKeys[activeSlot].orEmpty()) }
     var savedMessage by remember { mutableStateOf("") }
+    var currentTab by remember { mutableStateOf(MomoNavTab.HOME) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
 
-    Surface(modifier = Modifier.fillMaxSize(), color = CanvasWhite) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(SoftRoseBg, CanvasWhite, SoftRoseBg)))
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            @Suppress("UNUSED_VARIABLE") val refresh = permissionRefreshKey
-
-            // Hero Card (Bold Crimson Red + Crisp White)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = CanvasWhite,
+                modifier = Modifier.width(296.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .background(Brush.linearGradient(listOf(Crimson, CrimsonDeep)))
-                        .padding(18.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "✦ INTELLIGENT AI COMPANION",
-                                color = Color(0xFFFFD5D9),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.3.sp
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_foreground),
+                            contentDescription = "MOMO",
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Column {
+                            Text("MOMO AI", fontWeight = FontWeight.Black, fontSize = 18.sp, color = InkText)
+                            Text("v1.5.1 • ${maxOf(automationCount, 10000)}+ Automations", fontSize = 11.sp, color = Crimson)
+                        }
+                    }
+                    HorizontalDivider(color = RoseBorder)
+                    Spacer(Modifier.height(8.dp))
+
+                    MomoNavTab.entries.forEach { tab ->
+                        val icon = when (tab) {
+                            MomoNavTab.HOME -> Icons.Rounded.Home
+                            MomoNavTab.CHAT -> Icons.AutoMirrored.Rounded.Chat
+                            MomoNavTab.SKILL -> Icons.Rounded.AutoAwesome
+                            MomoNavTab.PLUGINS -> Icons.Rounded.Extension
+                            MomoNavTab.HELP -> Icons.Rounded.HelpOutline
+                        }
+                        NavigationDrawerItem(
+                            label = { Text(tab.label, fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                            icon = { Icon(icon, contentDescription = null) },
+                            selected = currentTab == tab,
+                            onClick = {
+                                currentTab = tab
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = CrimsonSoft,
+                                selectedIconColor = Crimson,
+                                selectedTextColor = Crimson,
+                                unselectedIconColor = MutedText,
+                                unselectedTextColor = InkText
                             )
-                            Text("MOMO AI", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
-                            Text(
-                                "J.A.R.V.I.S.-class voice, live pet physics & full Android control.",
-                                color = Color(0xFFFFECEE),
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                HeroPill("v1.5.1")
-                                HeroPill("${maxOf(automationCount, 1000)}+ AUTOMATIONS")
+                        )
+                    }
+
+                    Spacer(Modifier.weight(1f))
+                    HorizontalDivider(color = RoseBorder)
+
+                    // Signed-in Google Account Footer at bottom of drawer
+                    Surface(
+                        color = Color(0xFFFFF5F6),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Crimson,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = (userSession?.displayName?.firstOrNull() ?: 'G').uppercase(),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = userSession?.displayName ?: "Google Account",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = InkText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = userSession?.email ?: "Not signed in",
+                                    fontSize = 11.sp,
+                                    color = MutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = onSignOut) {
+                                Icon(Icons.Rounded.Logout, contentDescription = "Sign Out", tint = Crimson)
                             }
                         }
-                        Image(
-                            painter = painterResource(R.drawable.momo_happy),
-                            contentDescription = "Momo mascot",
-                            modifier = Modifier.size(110.dp),
-                            contentScale = ContentScale.Fit
-                        )
                     }
                 }
             }
-
-            // Launch CTA Right Near the Top for Instant Access
-            Button(
-                onClick = onStartAssistant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Crimson),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text(
-                    if (assistantRunning) "✦  MOMO IS FLOATING LIVE" else "✦  LAUNCH MOMO FLOATING",
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 14.sp
+        }
+    ) {
+        Scaffold(
+            containerColor = CanvasWhite,
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = CanvasWhite,
+                        titleContentColor = InkText
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = { drawerScope.launch { drawerState.open() } }) {
+                            Icon(Icons.Rounded.Menu, contentDescription = "Menu", tint = Crimson)
+                        }
+                    },
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = if (currentTab == MomoNavTab.HOME) "MOMO Assistant" else currentTab.label,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 18.sp,
+                                color = InkText
+                            )
+                        }
+                    },
+                    actions = {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (assistantRunning) ReadyBg else CrimsonSoft,
+                            onClick = { if (assistantRunning) onStopAssistant() else onStartAssistant() },
+                            modifier = Modifier.padding(end = 12.dp)
+                        ) {
+                            Text(
+                                text = if (assistantRunning) "● LIVE" else "▶ START",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (assistantRunning) ReadyGreen else Crimson,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 )
             }
+        ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                when (currentTab) {
+                    MomoNavTab.CHAT -> ChatHubScreen(onStartOverlay = onStartAssistant)
+                    MomoNavTab.SKILL -> SkillsScreen(onSyncedChange = { skills -> onSyncCatalogToCloud(skills, emptyList()) })
+                    MomoNavTab.PLUGINS -> PluginsScreen(onSyncedChange = { plugins -> onSyncCatalogToCloud(emptyList(), plugins) })
+                    MomoNavTab.HELP -> HelpSupportScreen(
+                        capabilities = capabilities,
+                        userSession = userSession,
+                        onOpenOverlaySettings = onOpenOverlaySettings,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                        onOpenNotificationAccess = onOpenNotificationAccess
+                    )
+                    MomoNavTab.HOME -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Brush.verticalGradient(listOf(SoftRoseBg, CanvasWhite, SoftRoseBg)))
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            @Suppress("UNUSED_VARIABLE") val refresh = permissionRefreshKey
 
-            if (assistantRunning) {
-                OutlinedButton(
-                    onClick = onStopAssistant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                    border = BorderStroke(1.2.dp, Crimson),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Stop floating assistant", color = Crimson, fontWeight = FontWeight.Bold)
-                }
-            }
+                            // Quick Launch Bar (Replaces old big MOMO AI box)
+                            Button(
+                                onClick = onStartAssistant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Crimson),
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
+                                Text(
+                                    if (assistantRunning) "✦  MOMO IS FLOATING LIVE" else "✦  LAUNCH MOMO FLOATING",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp
+                                )
+                            }
+
+                            if (assistantRunning) {
+                                OutlinedButton(
+                                    onClick = onStopAssistant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(42.dp),
+                                    border = BorderStroke(1.2.dp, Crimson),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text("Stop floating assistant", color = Crimson, fontWeight = FontWeight.Bold)
+                                }
+                            }
 
             // Live Capability Status Row
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -434,6 +588,13 @@ fun MainScreen(
                 }
 
                 SettingSwitchRow(
+                    title = "All-Time Screen Analysis & Read",
+                    subtitle = "Continuously understands your active app screen for instant context.",
+                    checked = settings.allTimeScreenAnalysis,
+                    onCheckedChange = onToggleAllTimeScreenAnalysis
+                )
+
+                SettingSwitchRow(
                     title = "Spoken Replies (TTS)",
                     subtitle = "Automatically falls back if a voice pack is absent.",
                     checked = settings.ttsEnabled,
@@ -478,11 +639,11 @@ fun MainScreen(
             SectionTitle("05", "How to Control MOMO", "Fast, gesture-first floating assistant.")
             CleanCard {
                 Text(
-                    "• Single Tap Momo → Voice Command (tap again to stop)\n" +
+                    "• Single Tap Momo → Live Voice Call (tap again to end)\n" +
                         "• Double-Tap or Hold → Open/Close Compact Chat Panel\n" +
-                        "• Drag → Move freely (leans & squishes like a living pet!)\n" +
-                        "• Shake Left-Right → Dizzy reaction • Type 'dance plz' → Dance!\n" +
-                        "• Supported Automations: WhatsApp messages, Emails, Phone calls, SMS, Instagram (Search/Follow/Reels/Like/Comment/GIF), Media, Flashlight, Alarms, Settings & Local Files.",
+                        "• Drag → Move freely (leans, squishes & bounces off walls!)\n" +
+                        "• Shake Left-Right → Dizzy reaction • Type 'dance plz' / 'spin' / 'wave' → Tricks!\n" +
+                        "• Supported Automations: WhatsApp, Gmail, Calls, SMS, Instagram, YouTube, GitHub 30k+ Search, Web Search, Files, Termux & 10,000+ Controls.",
                     color = InkText,
                     fontSize = 11.5.sp,
                     lineHeight = 18.sp
@@ -490,6 +651,10 @@ fun MainScreen(
             }
 
             Spacer(Modifier.height(14.dp))
+                        }
+                    }
+                }
+            }
         }
     }
 }

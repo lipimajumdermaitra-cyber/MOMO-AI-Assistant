@@ -4,16 +4,21 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Deep Crimson Gradient-style Layered Backdrop -->
     <path
-        android:fillColor="#08111F"
+        android:fillColor="#9E111E"
         android:pathData="M0,0h108v108h-108z" />
     <path
-        android:fillColor="#122742"
-        android:pathData="M54,10a44,44 0 1,0 0,88a44,44 0 1,0 0,-88z" />
+        android:fillColor="#D92332"
+        android:pathData="M54,6a48,48 0 1,0 0,96a48,48 0 1,0 0,-96z" />
+    <path
+        android:fillColor="#EE3A49"
+        android:fillAlpha="0.45"
+        android:pathData="M54,14a38,38 0 1,0 0,76a38,38 0 1,0 0,-76z" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#75E3D9"
+        android:strokeColor="#FFFFFF"
         android:strokeWidth="1.6"
-        android:strokeAlpha="0.55"
-        android:pathData="M54,18a36,36 0 1,0 0,72a36,36 0 1,0 0,-72z" />
+        android:strokeAlpha="0.32"
+        android:pathData="M54,16a38,38 0 1,0 0,76a38,38 0 1,0 0,-76z" />
 </vector>

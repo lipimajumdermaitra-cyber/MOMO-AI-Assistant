@@ -20,8 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.momo.assistant.auth.MomoAuthManager
 import com.momo.assistant.automation.AutomationAccessibilityService
 import com.momo.assistant.automation.DeviceControl
+import com.momo.assistant.catalog.MomoCatalog
 import com.momo.assistant.contacts.ContactDirectory
 import com.momo.assistant.data.AssistantSettings
 import com.momo.assistant.data.SecurePrefs
@@ -31,6 +33,7 @@ import com.momo.assistant.overlay.OverlayUiState
 import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.OverlaySize
 import com.momo.assistant.state.VoiceLanguage
+import com.momo.assistant.ui.GoogleSignInGateScreen
 import com.momo.assistant.ui.MainScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -66,6 +69,7 @@ class MainActivity : ComponentActivity() {
     )
     private var automationCount by mutableIntStateOf(0)
     private var settingsSnapshot by mutableStateOf(AssistantSettings.Snapshot())
+    private var userSession by mutableStateOf<MomoAuthManager.GoogleUserSession?>(null)
 
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refreshCapabilities()
@@ -96,54 +100,98 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settingsSnapshot = AssistantSettings.load(this)
+        userSession = MomoAuthManager.currentSession(this)
         refreshCapabilities()
         setContent {
             MaterialTheme(colorScheme = MomoLightColors) {
-                MainScreen(
-                    initialApiKeys = SecurePrefs.ApiSlot.entries.associateWith {
-                        if (SecurePrefs.isSlotLocked(this, it)) "••••••••••••" else SecurePrefs.getApiKey(this, it).orEmpty()
-                    },
-                    lockedSlots = SecurePrefs.ApiSlot.entries.associateWith { SecurePrefs.isSlotLocked(this, it) },
-                    capabilities = capabilities,
-                    automationCount = automationCount,
-                    permissionRevision = permissionRevision,
-                    syncedContactCount = syncedContactCount,
-                    settings = settingsSnapshot,
-                    assistantRunning = OverlayUiState.isRunning,
-                    onSaveKey = { slot, key ->
-                        if (SecurePrefs.isSlotLocked(this, slot)) {
-                            Toast.makeText(this, "This slot is locked. Unlock it first to change.", Toast.LENGTH_SHORT).show()
-                        } else {
-                            runCatching { SecurePrefs.saveApiKey(this, key, slot) }.onFailure {
-                                Toast.makeText(this, "Key save hoyni: ${it.message}", Toast.LENGTH_LONG).show()
+                val activeSession = userSession
+                if (activeSession == null) {
+                    GoogleSignInGateScreen(
+                        firebaseConfigured = MomoAuthManager.isFirebaseConfigured(this),
+                        webClientConfigured = MomoAuthManager.hasWebClientId(this),
+                        onCredentialSignIn = {
+                            lifecycleScope.launch {
+                                MomoAuthManager.signInWithGoogle(this@MainActivity).onSuccess { session ->
+                                    userSession = session
+                                    Toast.makeText(this@MainActivity, "Signed in as ${session.email}", Toast.LENGTH_SHORT).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(this@MainActivity, err.message ?: "Google Sign-In failed.", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        onEmailSignIn = { email, name ->
+                            MomoAuthManager.signInWithAccountEmail(this, email, name).onSuccess { session ->
+                                userSession = session
+                                Toast.makeText(this, "Signed in as ${session.email}", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(this, err.message ?: "Invalid email.", Toast.LENGTH_LONG).show()
                             }
                         }
-                    },
-                    onClearKey = { slot ->
-                        if (!SecurePrefs.isSlotLocked(this, slot)) {
-                            SecurePrefs.clearApiKey(this, slot)
-                        }
-                    },
-                    onToggleSlotLock = { slot, locked ->
-                        SecurePrefs.setSlotLocked(this, slot, locked)
-                        permissionRevision++
-                    },
-                    onStartAssistant = ::startAssistant,
-                    onStopAssistant = ::stopAssistant,
-                    onGrantAllRuntimePermissions = ::requestAllRuntimePermissions,
-                    onOpenOverlaySettings = ::openOverlaySettings,
-                    onOpenAccessibilitySettings = ::openAccessibilitySettings,
-                    onOpenAllFilesSettings = ::openAllFilesSettings,
-                    onOpenNotificationAccess = { MomoNotificationListenerService.openSettings(this) },
-                    onSyncContacts = ::requestContactSync,
-                    onSelectOverlaySize = ::updateOverlaySize,
-                    onSelectCharacterStyle = ::updateCharacterStyle,
-                    onSelectVoiceLanguage = ::updateVoiceLanguage,
-                    onToggleTts = ::updateTtsEnabled,
-                    onChangeTtsRate = ::updateTtsRate,
-                    onToggleSfx = ::updateSfxEnabled,
-                    onToggleReducedMotion = ::updateReducedMotion
-                )
+                    )
+                } else {
+                    MainScreen(
+                        initialApiKeys = SecurePrefs.ApiSlot.entries.associateWith {
+                            if (SecurePrefs.isSlotLocked(this, it)) "••••••••••••" else SecurePrefs.getApiKey(this, it).orEmpty()
+                        },
+                        lockedSlots = SecurePrefs.ApiSlot.entries.associateWith { SecurePrefs.isSlotLocked(this, it) },
+                        capabilities = capabilities,
+                        automationCount = automationCount,
+                        permissionRevision = permissionRevision,
+                        syncedContactCount = syncedContactCount,
+                        settings = settingsSnapshot,
+                        assistantRunning = OverlayUiState.isRunning,
+                        userSession = activeSession,
+                        onSignOut = {
+                            MomoAuthManager.signOut(this)
+                            userSession = null
+                        },
+                        onSyncCatalogToCloud = { _, _ ->
+                            val session = userSession ?: return@MainScreen
+                            lifecycleScope.launch {
+                                MomoAuthManager.syncProfileToFirestore(
+                                    this@MainActivity,
+                                    session,
+                                    MomoCatalog.installedSkillIds(this@MainActivity).toList(),
+                                    MomoCatalog.installedPluginIds(this@MainActivity).toList()
+                                )
+                            }
+                        },
+                        onSaveKey = { slot, key ->
+                            if (SecurePrefs.isSlotLocked(this, slot)) {
+                                Toast.makeText(this, "This slot is locked. Unlock it first to change.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                runCatching { SecurePrefs.saveApiKey(this, key, slot) }.onFailure {
+                                    Toast.makeText(this, "Key save hoyni: ${it.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        onClearKey = { slot ->
+                            if (!SecurePrefs.isSlotLocked(this, slot)) {
+                                SecurePrefs.clearApiKey(this, slot)
+                            }
+                        },
+                        onToggleSlotLock = { slot, locked ->
+                            SecurePrefs.setSlotLocked(this, slot, locked)
+                            permissionRevision++
+                        },
+                        onStartAssistant = ::startAssistant,
+                        onStopAssistant = ::stopAssistant,
+                        onGrantAllRuntimePermissions = ::requestAllRuntimePermissions,
+                        onOpenOverlaySettings = ::openOverlaySettings,
+                        onOpenAccessibilitySettings = ::openAccessibilitySettings,
+                        onOpenAllFilesSettings = ::openAllFilesSettings,
+                        onOpenNotificationAccess = { MomoNotificationListenerService.openSettings(this) },
+                        onSyncContacts = ::requestContactSync,
+                        onSelectOverlaySize = ::updateOverlaySize,
+                        onSelectCharacterStyle = ::updateCharacterStyle,
+                        onSelectVoiceLanguage = ::updateVoiceLanguage,
+                        onToggleTts = ::updateTtsEnabled,
+                        onChangeTtsRate = ::updateTtsRate,
+                        onToggleSfx = ::updateSfxEnabled,
+                        onToggleReducedMotion = ::updateReducedMotion,
+                        onToggleAllTimeScreenAnalysis = ::updateAllTimeScreenAnalysis
+                    )
+                }
             }
         }
     }
@@ -208,6 +256,13 @@ class MainActivity : ComponentActivity() {
         val clamped = AssistantSettings.clampSpeechRate(rate)
         AssistantSettings.saveTtsRate(this, clamped)
         settingsSnapshot = settingsSnapshot.copy(ttsRate = clamped)
+        notifyRunningServiceReload()
+    }
+
+    private fun updateAllTimeScreenAnalysis(enabled: Boolean) {
+        AssistantSettings.saveAllTimeScreenAnalysis(this, enabled)
+        settingsSnapshot = settingsSnapshot.copy(allTimeScreenAnalysis = enabled)
+        OverlayUiState.allTimeScreenAnalysis = enabled
         notifyRunningServiceReload()
     }
 

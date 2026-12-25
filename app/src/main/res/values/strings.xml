@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Momo AI Assistant</string>
     <string name="accessibility_service_description">Allows Momo to read on-screen UI structure across apps, find controls reliably, and execute user-requested actions with confirmation on sensitive steps. Screenshots are captured only on-demand when requested.</string>
+    <string name="default_web_client_id"></string>
 </resources>
