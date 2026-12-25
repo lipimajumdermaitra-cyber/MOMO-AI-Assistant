@@ -127,7 +127,8 @@ fun MainScreen(
     onChangeTtsRate: (Float) -> Unit = {},
     onToggleSfx: (Boolean) -> Unit = {},
     onToggleReducedMotion: (Boolean) -> Unit = {},
-    onToggleAllTimeScreenAnalysis: (Boolean) -> Unit = {}
+    onToggleAllTimeScreenAnalysis: (Boolean) -> Unit = {},
+    onToggleElevenLabs: (Boolean) -> Unit = {}
 ) {
     val permissionRefreshKey = remember(permissionRevision) { permissionRevision }
     var activeSlot by remember { mutableStateOf(SecurePrefs.ApiSlot.GEMINI_PRIMARY) }
@@ -593,6 +594,57 @@ fun MainScreen(
                     checked = settings.allTimeScreenAnalysis,
                     onCheckedChange = onToggleAllTimeScreenAnalysis
                 )
+
+                val context = androidx.compose.ui.platform.LocalContext.current
+                var proxyUrlInput by remember { mutableStateOf(SecurePrefs.getElevenLabsProxyUrl(context)) }
+                var voiceIdInput by remember { mutableStateOf(SecurePrefs.getElevenLabsVoiceId(context)) }
+                var elevenSavedMsg by remember { mutableStateOf("") }
+
+                SettingSwitchRow(
+                    title = "ElevenLabs Natural Voice (Male)",
+                    subtitle = "Warm, conversational Bengali/Hindi/English via secure proxy (falls back to system TTS).",
+                    checked = settings.elevenLabsEnabled,
+                    onCheckedChange = onToggleElevenLabs
+                )
+
+                OutlinedTextField(
+                    value = proxyUrlInput,
+                    onValueChange = { proxyUrlInput = it; elevenSavedMsg = "" },
+                    label = { Text("ElevenLabs Secure Proxy URL") },
+                    placeholder = { Text("https://your-proxy.example.com") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Crimson, unfocusedBorderColor = RoseBorder)
+                )
+                OutlinedTextField(
+                    value = voiceIdInput,
+                    onValueChange = { voiceIdInput = it; elevenSavedMsg = "" },
+                    label = { Text("ElevenLabs Voice ID") },
+                    placeholder = { Text(SecurePrefs.DEFAULT_ELEVENLABS_VOICE_ID) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Crimson, unfocusedBorderColor = RoseBorder)
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            SecurePrefs.saveElevenLabsProxyUrl(context, proxyUrlInput)
+                            SecurePrefs.saveElevenLabsVoiceId(context, voiceIdInput)
+                            voiceIdInput = SecurePrefs.getElevenLabsVoiceId(context)
+                            elevenSavedMsg = "ElevenLabs proxy & Voice ID saved."
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Crimson, contentColor = Color.White)
+                    ) {
+                        Text("Save Voice Config", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (elevenSavedMsg.isNotBlank()) {
+                    Text(elevenSavedMsg, fontSize = 11.sp, color = ReadyGreen, fontWeight = FontWeight.SemiBold)
+                }
 
                 SettingSwitchRow(
                     title = "Spoken Replies (TTS)",

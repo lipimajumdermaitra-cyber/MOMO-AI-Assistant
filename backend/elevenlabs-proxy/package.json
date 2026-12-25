@@ -1,0 +1,12 @@
+{
+  "name": "momo-elevenlabs-proxy",
+  "version": "1.0.0",
+  "description": "Secure backend proxy for MOMO AI Assistant ElevenLabs TTS",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

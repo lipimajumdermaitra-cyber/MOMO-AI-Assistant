@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.momo.assistant.MainActivity
 import com.momo.assistant.R
 import com.momo.assistant.ai.GeminiClient
+import com.momo.assistant.audio.ElevenLabsVoicePlayer
 import com.momo.assistant.audio.MomoSfxPlayer
 import com.momo.assistant.automation.ActionExecutor
 import com.momo.assistant.automation.ActionPlan
@@ -67,6 +68,7 @@ class AssistantOverlayService : Service() {
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
     private var ttsWatchdogJob: Job? = null
+    private var elevenLabsPlayer: ElevenLabsVoicePlayer? = null
     private var sfxPlayer: MomoSfxPlayer? = null
     private var activeRequestJob: Job? = null
     private var flingJob: Job? = null
@@ -90,6 +92,7 @@ class AssistantOverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         sfxPlayer = MomoSfxPlayer(this).apply { enabled = settings.sfxEnabled }
+        elevenLabsPlayer = ElevenLabsVoicePlayer(this, scope)
 
         createNotificationChannel()
         startAssistantForeground()
@@ -349,6 +352,7 @@ class AssistantOverlayService : Service() {
                     onSend = ::handleInput,
                     onMic = ::toggleListening,
                     onStopSpeech = ::stopSpeaking,
+                    onTogglePauseSpeech = ::togglePauseSpeech,
                     onCancelRequest = ::cancelActiveRequest,
                     onToggleMute = ::toggleMute,
                     onToggleVoiceCall = ::toggleVoiceCall,
@@ -479,9 +483,16 @@ class AssistantOverlayService : Service() {
         sfxPlayer?.play(MomoSfxPlayer.Cue.CLICK)
     }
 
+    private fun togglePauseSpeech() {
+        val pausedNow = elevenLabsPlayer?.togglePause() ?: false
+        OverlayUiState.speechPaused = pausedNow
+    }
+
     private fun stopSpeaking() {
         ttsWatchdogJob?.cancel()
         ttsWatchdogJob = null
+        runCatching { elevenLabsPlayer?.stop() }
+        OverlayUiState.speechPaused = false
         runCatching { textToSpeech?.stop() }
         abandonAudioFocus()
         if (OverlayUiState.assistantState == AssistantState.SPEAKING) {
@@ -1191,11 +1202,47 @@ class AssistantOverlayService : Service() {
     }
 
     private fun speak(text: String) {
-        if (!settings.ttsEnabled) {
+        if (!settings.ttsEnabled || text.isBlank()) {
             if (OverlayUiState.assistantState == AssistantState.THINKING) setAssistantState(AssistantState.IDLE)
             if (wakePhraseEnabled) scheduleWakePhraseRestart()
             return
         }
+        stopSpeaking()
+        val eleven = elevenLabsPlayer
+        if (settings.elevenLabsEnabled && eleven != null && eleven.isConfigured()) {
+            requestAudioFocus()
+            setAssistantState(AssistantState.SPEAKING)
+            eleven.speak(
+                text = text,
+                onStarted = {
+                    OverlayUiState.speechPaused = false
+                    setAssistantState(AssistantState.SPEAKING)
+                },
+                onCompleted = {
+                    abandonAudioFocus()
+                    OverlayUiState.speechPaused = false
+                    if (OverlayUiState.assistantState == AssistantState.SPEAKING) {
+                        setAssistantState(AssistantState.IDLE)
+                    }
+                    if (voiceCallActive && !OverlayUiState.busy) {
+                        scope.launch {
+                            delay(260L)
+                            if (voiceCallActive && !OverlayUiState.busy) startCommandListening()
+                        }
+                    } else if (wakePhraseEnabled) {
+                        scheduleWakePhraseRestart()
+                    }
+                },
+                onFallbackToSystemTts = {
+                    speakWithSystemTts(text)
+                }
+            )
+            return
+        }
+        speakWithSystemTts(text)
+    }
+
+    private fun speakWithSystemTts(text: String) {
         val tts = textToSpeech
         if (tts == null || !ttsReady) {
             if (OverlayUiState.assistantState == AssistantState.THINKING) setAssistantState(AssistantState.IDLE)
@@ -1244,6 +1291,8 @@ class AssistantOverlayService : Service() {
         runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
         recognizerSessionActive = false
+        runCatching { elevenLabsPlayer?.release() }
+        elevenLabsPlayer = null
         runCatching { textToSpeech?.stop() }
         runCatching { textToSpeech?.shutdown() }
         textToSpeech = null

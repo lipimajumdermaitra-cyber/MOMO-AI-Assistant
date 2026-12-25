@@ -106,6 +106,7 @@ object OverlayUiState {
     var busy by mutableStateOf(false)
     var listening by mutableStateOf(false)
     var speaking by mutableStateOf(false)
+    var speechPaused by mutableStateOf(false)
     var micLevel by mutableStateOf(0f)
     var voiceCallActive by mutableStateOf(false)
     var wakePhraseEnabled by mutableStateOf(false)
@@ -168,9 +169,8 @@ fun MomoOverlayContent(
     onSend: (String) -> Unit,
     onMic: () -> Unit,
     onStopSpeech: () -> Unit,
+    onTogglePauseSpeech: () -> Unit = {},
     onCancelRequest: () -> Unit,
-    onToggleMute: () -> Unit,
-    onToggleVoiceCall: () -> Unit = {},
     onToggleWakePhrase: () -> Unit,
     onAnalyzeScreen: () -> Unit,
     onClearContext: () -> Unit,
@@ -220,6 +220,7 @@ fun MomoOverlayContent(
                 onSend = onSend,
                 onMic = onMic,
                 onStopSpeech = onStopSpeech,
+                onTogglePauseSpeech = onTogglePauseSpeech,
                 onCancelRequest = onCancelRequest,
                 onToggleMute = onToggleMute,
                 onToggleVoiceCall = onToggleVoiceCall,
@@ -598,6 +599,7 @@ private fun MomoChatPanel(
     onSend: (String) -> Unit,
     onMic: () -> Unit,
     onStopSpeech: () -> Unit,
+    onTogglePauseSpeech: () -> Unit,
     onCancelRequest: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleVoiceCall: () -> Unit,
@@ -851,6 +853,14 @@ private fun MomoChatPanel(
                     modifier = Modifier.weight(1f),
                     onClick = { if (state.speaking) onStopSpeech() else onToggleMute() }
                 )
+                if (state.speaking) {
+                    MiniButton(
+                        text = if (state.speechPaused) "Resume" else "Pause",
+                        active = state.speechPaused,
+                        modifier = Modifier.weight(1f),
+                        onClick = onTogglePauseSpeech
+                    )
+                }
                 MiniButton(
                     text = "Screen",
                     modifier = Modifier.weight(1f),

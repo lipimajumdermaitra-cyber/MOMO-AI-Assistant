@@ -25,8 +25,13 @@ object SecurePrefs {
         GEMINI_PRIMARY("api", "Slot 1 · Gemini Primary", "Chat, Vision, Screen & Action Planning", false),
         GEMINI_LIVE_CALL("gemini_live", "Slot 2 · Gemini Live Call", "Real-time Voice Call & Image Gen", true),
         GROQ_SUPPORT("groq", "Slot 3 · Groq External Support", "Ultra-fast fallback & external reasoning", true),
-        MANUS_CODING("manus", "Slot 4 · Manus AI Coding", "HTML, Games, Websites & Termux coding", true)
+        MANUS_CODING("manus", "Slot 4 · Manus AI Coding", "HTML, Games, Websites & Termux coding", true),
+        ELEVENLABS_PROXY_TOKEN("eleven_token", "Slot 5 · ElevenLabs Proxy Token", "Optional auth token for secure ElevenLabs proxy", true)
     }
+
+    const val DEFAULT_ELEVENLABS_VOICE_ID = "7b9mYhmnp0y2qSH1FnBL"
+    private const val KEY_ELEVEN_PROXY_URL = "eleven_proxy_url"
+    private const val KEY_ELEVEN_VOICE_ID = "eleven_voice_id"
 
     private const val STORE = "momo_private_store"
     private const val KEY_ALIAS = "momo_gemini_key_v1"
@@ -79,6 +84,32 @@ object SecurePrefs {
     }
 
     fun hasAnyKey(context: Context, slot: ApiSlot): Boolean = !getApiKey(context, slot).isNullOrBlank()
+
+    fun saveElevenLabsProxyUrl(context: Context, url: String) {
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+            .putString(KEY_ELEVEN_PROXY_URL, url.trim().trimEnd('/'))
+            .apply()
+    }
+
+    fun getElevenLabsProxyUrl(context: Context): String =
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+            .getString(KEY_ELEVEN_PROXY_URL, "")
+            .orEmpty()
+            .trim()
+            .trimEnd('/')
+
+    fun saveElevenLabsVoiceId(context: Context, voiceId: String) {
+        val clean = voiceId.trim().replace(Regex("[^A-Za-z0-9_-]"), "")
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+            .putString(KEY_ELEVEN_VOICE_ID, clean.ifBlank { DEFAULT_ELEVENLABS_VOICE_ID })
+            .apply()
+    }
+
+    fun getElevenLabsVoiceId(context: Context): String =
+        context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+            .getString(KEY_ELEVEN_VOICE_ID, DEFAULT_ELEVENLABS_VOICE_ID)
+            ?.ifBlank { DEFAULT_ELEVENLABS_VOICE_ID }
+            ?: DEFAULT_ELEVENLABS_VOICE_ID
 
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }

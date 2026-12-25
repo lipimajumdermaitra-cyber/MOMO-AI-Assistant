@@ -24,6 +24,7 @@ object AssistantSettings {
     private const val KEY_REDUCED_MOTION = "reduced_motion"
     private const val KEY_CHARACTER_STYLE = "character_style"
     private const val KEY_ALL_TIME_SCREEN = "all_time_screen_analysis"
+    private const val KEY_ELEVENLABS_ENABLED = "elevenlabs_enabled"
 
     data class Snapshot(
         val overlayXRatio: Float = 0.96f,
@@ -35,7 +36,8 @@ object AssistantSettings {
         val ttsRate: Float = 0.95f,
         val sfxEnabled: Boolean = true,
         val reducedMotion: Boolean = false,
-        val allTimeScreenAnalysis: Boolean = true
+        val allTimeScreenAnalysis: Boolean = true,
+        val elevenLabsEnabled: Boolean = true
     )
 
     fun load(context: Context): Snapshot {
@@ -51,7 +53,8 @@ object AssistantSettings {
                 ttsRate = clampSpeechRate(prefs.getFloat(KEY_TTS_RATE, 0.95f)),
                 sfxEnabled = prefs.getBoolean(KEY_SFX_ENABLED, true),
                 reducedMotion = prefs.getBoolean(KEY_REDUCED_MOTION, false),
-                allTimeScreenAnalysis = prefs.getBoolean(KEY_ALL_TIME_SCREEN, true)
+                allTimeScreenAnalysis = prefs.getBoolean(KEY_ALL_TIME_SCREEN, true),
+                elevenLabsEnabled = prefs.getBoolean(KEY_ELEVENLABS_ENABLED, true)
             )
         }.getOrDefault(Snapshot())
     }
@@ -117,6 +120,13 @@ object AssistantSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
             .putBoolean(KEY_ALL_TIME_SCREEN, enabled)
+            .apply()
+    }
+
+    fun saveElevenLabsEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
+            .putBoolean(KEY_ELEVENLABS_ENABLED, enabled)
             .apply()
     }
 

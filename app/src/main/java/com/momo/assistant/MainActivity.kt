@@ -189,7 +189,8 @@ class MainActivity : ComponentActivity() {
                         onChangeTtsRate = ::updateTtsRate,
                         onToggleSfx = ::updateSfxEnabled,
                         onToggleReducedMotion = ::updateReducedMotion,
-                        onToggleAllTimeScreenAnalysis = ::updateAllTimeScreenAnalysis
+                        onToggleAllTimeScreenAnalysis = ::updateAllTimeScreenAnalysis,
+                        onToggleElevenLabs = ::updateElevenLabsEnabled
                     )
                 }
             }
@@ -263,6 +264,12 @@ class MainActivity : ComponentActivity() {
         AssistantSettings.saveAllTimeScreenAnalysis(this, enabled)
         settingsSnapshot = settingsSnapshot.copy(allTimeScreenAnalysis = enabled)
         OverlayUiState.allTimeScreenAnalysis = enabled
+        notifyRunningServiceReload()
+    }
+
+    private fun updateElevenLabsEnabled(enabled: Boolean) {
+        AssistantSettings.saveElevenLabsEnabled(this, enabled)
+        settingsSnapshot = settingsSnapshot.copy(elevenLabsEnabled = enabled)
         notifyRunningServiceReload()
     }
 
