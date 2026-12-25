@@ -2,7 +2,9 @@ package com.momo.assistant
 
 import com.momo.assistant.notifications.NotificationRuleEngine
 import com.momo.assistant.tasks.RoutinesManager
+import com.momo.assistant.update.AppUpdateManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -64,5 +66,13 @@ class ReferenceFeaturesTest {
             text = "Your invoice is ready"
         )
         assertNull(miss)
+    }
+
+    @Test
+    fun appUpdateManagerComparesSemanticVersionsCorrectly() {
+        assertTrue(AppUpdateManager.isNewerVersion("1.6.0", "1.6.1"))
+        assertTrue(AppUpdateManager.isNewerVersion("v1.5.1", "v1.6.0"))
+        assertFalse(AppUpdateManager.isNewerVersion("1.6.0", "1.6.0"))
+        assertFalse(AppUpdateManager.isNewerVersion("1.6.0", "1.5.9"))
     }
 }

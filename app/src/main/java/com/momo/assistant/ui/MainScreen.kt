@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -171,7 +172,7 @@ fun MainScreen(
                         )
                         Column {
                             Text("MOMO AI", fontWeight = FontWeight.Black, fontSize = 18.sp, color = InkText)
-                            Text("v1.5.1 • ${maxOf(automationCount, 10000)}+ Automations", fontSize = 11.sp, color = Crimson)
+                            Text("v1.6.0 • ${maxOf(automationCount, 10000)}+ Automations", fontSize = 11.sp, color = Crimson)
                         }
                     }
                     HorizontalDivider(color = RoseBorder)
@@ -183,6 +184,7 @@ fun MainScreen(
                             MomoNavTab.CHAT -> Icons.AutoMirrored.Rounded.Chat
                             MomoNavTab.SKILL -> Icons.Rounded.AutoAwesome
                             MomoNavTab.PLUGINS -> Icons.Rounded.Extension
+                            MomoNavTab.UPDATES -> Icons.Rounded.SystemUpdate
                             MomoNavTab.HELP -> Icons.Rounded.HelpOutline
                         }
                         NavigationDrawerItem(
@@ -306,6 +308,7 @@ fun MainScreen(
                     MomoNavTab.CHAT -> ChatHubScreen(onStartOverlay = onStartAssistant)
                     MomoNavTab.SKILL -> SkillsScreen(onSyncedChange = { skills -> onSyncCatalogToCloud(skills, emptyList()) })
                     MomoNavTab.PLUGINS -> PluginsScreen(onSyncedChange = { plugins -> onSyncCatalogToCloud(emptyList(), plugins) })
+                    MomoNavTab.UPDATES -> UpdatesScreen()
                     MomoNavTab.HELP -> HelpSupportScreen(
                         capabilities = capabilities,
                         userSession = userSession,

@@ -81,6 +81,7 @@ import com.momo.assistant.automation.ActionExecutor
 import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.catalog.MomoCatalog
 import com.momo.assistant.overlay.OverlayUiState
+import com.momo.assistant.update.AppUpdateManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -98,6 +99,7 @@ enum class MomoNavTab(val label: String) {
     CHAT("CHAT"),
     SKILL("SKILL"),
     PLUGINS("PLUGINS"),
+    UPDATES("UPDATES"),
     HELP("HELP & SUPPORT")
 }
 
@@ -919,6 +921,137 @@ fun HelpSupportScreen(
                 }
                 if (bugStatus.isNotBlank()) {
                     Text(bugStatus, fontSize = 11.5.sp, color = Crimson, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdatesScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var autoUpdate by remember { mutableStateOf(AppUpdateManager.isAutoUpdateEnabled(context)) }
+    var checking by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
+    var updateInfo by remember { mutableStateOf<AppUpdateManager.UpdateInfo?>(null) }
+    var statusText by remember { mutableStateOf("Current version: v${AppUpdateManager.currentAppVersion(context)}") }
+
+    fun runCheck(autoDownloadIfFound: Boolean) {
+        if (checking || downloading) return
+        checking = true
+        statusText = "Checking GitHub for new MOMO AI updates..."
+        scope.launch {
+            AppUpdateManager.checkForUpdates(context).onSuccess { info ->
+                updateInfo = info
+                if (info.hasUpdate) {
+                    statusText = "New update v${info.latestVersion} available!"
+                    val url = info.apkDownloadUrl
+                    if (autoDownloadIfFound && !url.isNullOrBlank()) {
+                        downloading = true
+                        AppUpdateManager.downloadAndInstallApk(context, url) { progress = it }
+                            .onSuccess { statusText = it }
+                            .onFailure { statusText = "Download error: ${it.message}" }
+                        downloading = false
+                    }
+                } else {
+                    statusText = "You are up to date (v${info.currentVersion})."
+                }
+            }.onFailure { err ->
+                statusText = "Update check failed: ${err.message}"
+            }
+            checking = false
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCheck(autoDownloadIfFound = autoUpdate)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFFFFAFA))
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, RoseBorder)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("MOMO AI Auto-Updater", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = InkText)
+                Text(statusText, fontSize = 12.5.sp, color = Crimson, fontWeight = FontWeight.SemiBold)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-Check & Download Updates", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = InkText)
+                        Text("Automatically downloads new APK releases & opens Android installer.", fontSize = 11.sp, color = MutedText)
+                    }
+                    Switch(
+                        checked = autoUpdate,
+                        onCheckedChange = {
+                            autoUpdate = it
+                            AppUpdateManager.setAutoUpdateEnabled(context, it)
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Crimson)
+                    )
+                }
+
+                if (checking || downloading) {
+                    if (downloading) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                            color = Crimson,
+                            trackColor = CrimsonSoft
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                            color = Crimson,
+                            trackColor = CrimsonSoft
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { runCheck(autoDownloadIfFound = true) },
+                    enabled = !checking && !downloading,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Crimson, contentColor = Color.White)
+                ) {
+                    Text(if (checking) "Checking..." else if (downloading) "Downloading APK..." else "Check for Updates Now", fontWeight = FontWeight.Bold)
+                }
+
+                updateInfo?.let { info ->
+                    HorizontalDivider(color = RoseBorder)
+                    Text("Latest: v${info.latestVersion}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = InkText)
+                    Text(info.releaseNotes, fontSize = 12.sp, color = MutedText, lineHeight = 18.sp)
+                    if (info.hasUpdate && !info.apkDownloadUrl.isNullOrBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    downloading = true
+                                    AppUpdateManager.downloadAndInstallApk(context, info.apkDownloadUrl) { progress = it }
+                                        .onSuccess { statusText = it }
+                                        .onFailure { statusText = "Download error: ${it.message}" }
+                                    downloading = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Download & Install v${info.latestVersion}", color = Crimson, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
