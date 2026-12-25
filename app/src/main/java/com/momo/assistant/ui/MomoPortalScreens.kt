@@ -843,5 +843,84 @@ fun HelpSupportScreen(
                 Text("Capabilities ready: ${capabilities.grantedCount}/${capabilities.totalCount}", fontSize = 12.sp, color = ReadyGreen, fontWeight = FontWeight.SemiBold)
             }
         }
+
+        // Report a Bug -> sends via user's signed-in Gmail to iamblazzy0@gmail.com
+        var bugText by remember { mutableStateOf("") }
+        var bugStatus by remember { mutableStateOf("") }
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, RoseBorder)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Report a Bug", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = InkText)
+                Text(
+                    "Describe the bug below. It will be sent from your signed-in account (${userSession?.email ?: "Gmail"}) to iamblazzy0@gmail.com.",
+                    fontSize = 12.sp,
+                    color = MutedText
+                )
+                OutlinedTextField(
+                    value = bugText,
+                    onValueChange = { bugText = it; bugStatus = "" },
+                    label = { Text("Describe the bug or issue") },
+                    placeholder = { Text("Write what happened, which app/screen, and steps...") },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Crimson,
+                        unfocusedBorderColor = RoseBorder
+                    )
+                )
+                Button(
+                    onClick = {
+                        val cleanBug = bugText.trim()
+                        if (cleanBug.isBlank()) {
+                            bugStatus = "Please describe the bug first."
+                            return@Button
+                        }
+                        val reporter = userSession?.email?.ifBlank { "Unknown" } ?: "Unknown"
+                        val reporterName = userSession?.displayName?.ifBlank { "MOMO User" } ?: "MOMO User"
+                        val subject = "MOMO AI v1.6.0 Bug Report from $reporter"
+                        val body = buildString {
+                            appendLine("Reporter: $reporterName ($reporter)")
+                            appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})")
+                            appendLine("Capabilities: ${capabilities.grantedCount}/${capabilities.totalCount}")
+                            appendLine()
+                            appendLine("Bug Description:")
+                            appendLine(cleanBug)
+                        }
+                        val mailUri = android.net.Uri.parse(
+                            "mailto:iamblazzy0@gmail.com?subject=${android.net.Uri.encode(subject)}&body=${android.net.Uri.encode(body)}"
+                        )
+                        val gmailIntent = android.content.Intent(android.content.Intent.ACTION_SENDTO, mailUri).apply {
+                            setPackage("com.google.android.gm")
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        val fallbackIntent = android.content.Intent(android.content.Intent.ACTION_SENDTO, mailUri).apply {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        val launched = runCatching { context.startActivity(gmailIntent); true }.getOrElse {
+                            runCatching { context.startActivity(fallbackIntent); true }.getOrDefault(false)
+                        }
+                        if (launched) {
+                            bugStatus = "Opened Gmail to send your bug report to iamblazzy0@gmail.com."
+                            bugText = ""
+                        } else {
+                            bugStatus = "No email app found on device. Please install Gmail."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Crimson, contentColor = Color.White)
+                ) {
+                    Text("Send Bug Report", fontWeight = FontWeight.Bold)
+                }
+                if (bugStatus.isNotBlank()) {
+                    Text(bugStatus, fontSize = 11.5.sp, color = Crimson, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
