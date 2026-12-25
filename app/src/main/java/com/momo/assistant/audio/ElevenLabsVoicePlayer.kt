@@ -143,7 +143,7 @@ class ElevenLabsVoicePlayer(
         voiceId: String
     ): ByteArray = withContext(Dispatchers.IO) {
         val endpoint = "${proxyBaseUrl.trimEnd('/')}/api/tts"
-        val payload = buildProxyRequestJson(text, voiceId)
+        val payload = buildProxyRequestJsonString(text, voiceId)
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
@@ -156,7 +156,7 @@ class ElevenLabsVoicePlayer(
             }
         }
         try {
-            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code !in 200..299) {
                 throw IllegalStateException("Proxy HTTP $code")
@@ -259,13 +259,25 @@ class ElevenLabsVoicePlayer(
             return chunks
         }
 
-        fun buildProxyRequestJson(text: String, voiceId: String): JSONObject {
+        fun buildProxyRequestJsonString(text: String, voiceId: String): String {
             val cleanVoice = voiceId.trim().ifBlank { SecurePrefs.DEFAULT_ELEVENLABS_VOICE_ID }
-            return JSONObject()
-                .put("text", text.trim())
-                .put("voiceId", cleanVoice)
-                .put("language", detectLanguageCode(text))
-                .put("model_id", "eleven_multilingual_v2")
+            val lang = detectLanguageCode(text)
+            return """{"text":${jsonString(text.trim())},"voiceId":${jsonString(cleanVoice)},"language":${jsonString(lang)},"model_id":"eleven_multilingual_v2"}"""
+        }
+
+        private fun jsonString(value: String): String {
+            val sb = StringBuilder(value.length + 4).append('"')
+            for (ch in value) {
+                when (ch) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> if (ch.code < 0x20) sb.append(String.format("\\u%04x", ch.code)) else sb.append(ch)
+                }
+            }
+            return sb.append('"').toString()
         }
 
         fun redactSecrets(message: String): String =

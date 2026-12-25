@@ -29,10 +29,10 @@ class ElevenLabsVoicePlayerTest {
 
     @Test
     fun buildsValidProxyPayloadWithConfiguredVoiceId() {
-        val json = ElevenLabsVoicePlayer.buildProxyRequestJson("আমি ভালো আছি।", "")
-        assertEquals(SecurePrefs.DEFAULT_ELEVENLABS_VOICE_ID, json.getString("voiceId"))
-        assertEquals("bn", json.getString("language"))
-        assertEquals("eleven_multilingual_v2", json.getString("model_id"))
+        val json = ElevenLabsVoicePlayer.buildProxyRequestJsonString("আমি ভালো আছি।", "")
+        assertTrue(json.contains("\"voiceId\":\"${SecurePrefs.DEFAULT_ELEVENLABS_VOICE_ID}\""))
+        assertTrue(json.contains("\"language\":\"bn\""))
+        assertTrue(json.contains("\"model_id\":\"eleven_multilingual_v2\""))
     }
 
     @Test
