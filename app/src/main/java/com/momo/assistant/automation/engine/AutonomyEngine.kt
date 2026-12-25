@@ -120,8 +120,20 @@ object GestureController {
 }
 
 object AppLauncher {
-    fun launch(context: Context, appNameOrPackage: String): Pair<Boolean, String> =
-        DeviceControl.openApp(context, appNameOrPackage)
+    fun launch(context: Context, appNameOrPackage: String): Pair<Boolean, String> {
+        val norm = appNameOrPackage.trim().lowercase()
+        if (norm.isBlank()) return false to "App name is empty."
+        val match = DeviceControl.listInstalledApps(context).firstOrNull { (label, pkg) ->
+            label.equals(norm, true) || pkg.equals(norm, true) || label.lowercase().contains(norm)
+        }?.second ?: if (norm.contains('.')) appNameOrPackage.trim() else null
+        val intent = match?.let { context.packageManager.getLaunchIntentForPackage(it) }
+            ?: return false to "App '$appNameOrPackage' not found."
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(intent)
+            true to "Launched $appNameOrPackage"
+        }.getOrElse { false to (it.message ?: "Failed to launch $appNameOrPackage.") }
+    }
 
     fun listInstalled(context: Context): List<Pair<String, String>> =
         DeviceControl.listInstalledApps(context)

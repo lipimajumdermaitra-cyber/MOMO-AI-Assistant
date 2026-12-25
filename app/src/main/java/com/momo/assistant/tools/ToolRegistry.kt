@@ -147,12 +147,23 @@ object ToolRegistry {
                 ToolResult(true, list.joinToString("\n") { "${it.appLabel}: ${it.title} - ${it.text}" }.ifBlank { "No recent notifications." })
             }
             "browser.open" -> {
-                val (ok, msg) = DeviceControl.openUrl(context, arg1)
-                ToolResult(ok, msg)
+                val uri = android.net.Uri.parse(arg1.trim())
+                if (uri.scheme != "https" || uri.host.isNullOrBlank()) {
+                    ToolResult(false, "Only valid HTTPS URLs are allowed.")
+                } else {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        ToolResult(true, "Opened $arg1")
+                    }.getOrElse { ToolResult(false, it.message ?: "Failed to open URL.") }
+                }
             }
             "browser.search" -> {
-                val (ok, msg) = DeviceControl.googleSearch(context, arg1)
-                ToolResult(ok, msg)
+                val query = android.net.Uri.encode(arg1.trim())
+                runCatching {
+                    val uri = android.net.Uri.parse("https://www.google.com/search?q=$query")
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    ToolResult(true, "Searched Google for '$arg1'")
+                }.getOrElse { ToolResult(false, it.message ?: "Failed to open search.") }
             }
             "memory.store" -> {
                 MemoryStore.storeMemory(context, arg1, arg2).fold(

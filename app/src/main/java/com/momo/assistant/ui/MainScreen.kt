@@ -748,9 +748,10 @@ fun MainScreen(
                     onCheckedChange = onToggleDarkNeonTheme
                 )
 
-                val memCount = remember { MemoryStore.listMemories(context).size }
-                val mcpCount = remember { McpClientManager.listServers(context).size }
-                val taskCount = remember { TaskQueueManager.listTasks(context).size }
+                val section5Context = androidx.compose.ui.platform.LocalContext.current
+                val memCount = remember { MemoryStore.listMemories(section5Context).size }
+                val mcpCount = remember { McpClientManager.listServers(section5Context).size }
+                val taskCount = remember { TaskQueueManager.listTasks(section5Context).size }
                 Text(
                     "Native Tools: ${ToolRegistry.catalog.size} • Memories: $memCount • MCP Servers: $mcpCount • Queued Tasks: $taskCount",
                     fontSize = 11.sp,
