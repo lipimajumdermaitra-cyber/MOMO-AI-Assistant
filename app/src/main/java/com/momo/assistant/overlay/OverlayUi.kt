@@ -171,6 +171,8 @@ fun MomoOverlayContent(
     onStopSpeech: () -> Unit,
     onTogglePauseSpeech: () -> Unit = {},
     onCancelRequest: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleVoiceCall: () -> Unit = {},
     onToggleWakePhrase: () -> Unit,
     onAnalyzeScreen: () -> Unit,
     onClearContext: () -> Unit,
