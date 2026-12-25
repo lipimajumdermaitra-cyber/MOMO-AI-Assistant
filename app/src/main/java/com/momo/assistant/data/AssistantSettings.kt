@@ -5,6 +5,17 @@ import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.OverlaySize
 import com.momo.assistant.state.VoiceLanguage
 
+enum class SafetyMode(val label: String, val description: String) {
+    OBSERVE("Observe", "Read permitted screen content only; no device modifications."),
+    ASSISTED("Assisted", "Propose actions & require approval before important changes."),
+    AUTONOMOUS("Autonomous", "Execute reversible low-risk actions; pause before sensitive ones.");
+
+    companion object {
+        fun fromName(name: String?): SafetyMode =
+            entries.firstOrNull { it.name.equals(name, true) } ?: ASSISTED
+    }
+}
+
 /**
  * Versioned preferences store for non-secret user settings.
  * Never stores API keys (use [SecurePrefs]) and never persists transient LISTENING/THINKING/SPEAKING states.
@@ -25,6 +36,9 @@ object AssistantSettings {
     private const val KEY_CHARACTER_STYLE = "character_style"
     private const val KEY_ALL_TIME_SCREEN = "all_time_screen_analysis"
     private const val KEY_ELEVENLABS_ENABLED = "elevenlabs_enabled"
+    private const val KEY_GEMINI_MODEL = "gemini_model"
+    private const val KEY_SAFETY_MODE = "safety_mode"
+    private const val KEY_DARK_NEON_THEME = "dark_neon_theme"
 
     data class Snapshot(
         val overlayXRatio: Float = 0.96f,
@@ -37,7 +51,10 @@ object AssistantSettings {
         val sfxEnabled: Boolean = true,
         val reducedMotion: Boolean = false,
         val allTimeScreenAnalysis: Boolean = true,
-        val elevenLabsEnabled: Boolean = true
+        val elevenLabsEnabled: Boolean = true,
+        val geminiModel: String = "gemini-3.5-flash-lite",
+        val safetyMode: SafetyMode = SafetyMode.ASSISTED,
+        val darkNeonTheme: Boolean = false
     )
 
     fun load(context: Context): Snapshot {
@@ -54,7 +71,11 @@ object AssistantSettings {
                 sfxEnabled = prefs.getBoolean(KEY_SFX_ENABLED, true),
                 reducedMotion = prefs.getBoolean(KEY_REDUCED_MOTION, false),
                 allTimeScreenAnalysis = prefs.getBoolean(KEY_ALL_TIME_SCREEN, true),
-                elevenLabsEnabled = prefs.getBoolean(KEY_ELEVENLABS_ENABLED, true)
+                elevenLabsEnabled = prefs.getBoolean(KEY_ELEVENLABS_ENABLED, true),
+                geminiModel = prefs.getString(KEY_GEMINI_MODEL, "gemini-3.5-flash-lite")
+                    ?.ifBlank { "gemini-3.5-flash-lite" } ?: "gemini-3.5-flash-lite",
+                safetyMode = SafetyMode.fromName(prefs.getString(KEY_SAFETY_MODE, SafetyMode.ASSISTED.name)),
+                darkNeonTheme = prefs.getBoolean(KEY_DARK_NEON_THEME, false)
             )
         }.getOrDefault(Snapshot())
     }
@@ -127,6 +148,27 @@ object AssistantSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
             .putBoolean(KEY_ELEVENLABS_ENABLED, enabled)
+            .apply()
+    }
+
+    fun saveGeminiModel(context: Context, model: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
+            .putString(KEY_GEMINI_MODEL, model.trim().ifBlank { "gemini-3.5-flash-lite" })
+            .apply()
+    }
+
+    fun saveSafetyMode(context: Context, mode: SafetyMode) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
+            .putString(KEY_SAFETY_MODE, mode.name)
+            .apply()
+    }
+
+    fun saveDarkNeonTheme(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
+            .putBoolean(KEY_DARK_NEON_THEME, enabled)
             .apply()
     }
 

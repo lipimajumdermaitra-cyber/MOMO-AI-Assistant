@@ -72,9 +72,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.momo.assistant.R
 import com.momo.assistant.auth.MomoAuthManager
+import com.momo.assistant.ai.AiProviderRegistry
 import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.data.AssistantSettings
+import com.momo.assistant.data.SafetyMode
 import com.momo.assistant.data.SecurePrefs
+import com.momo.assistant.mcp.McpClientManager
+import com.momo.assistant.memory.MemoryStore
+import com.momo.assistant.tasks.TaskQueueManager
+import com.momo.assistant.tools.ToolRegistry
 import com.momo.assistant.state.CharacterStyle
 import com.momo.assistant.state.OverlaySize
 import com.momo.assistant.state.VoiceLanguage
@@ -128,7 +134,10 @@ fun MainScreen(
     onToggleSfx: (Boolean) -> Unit = {},
     onToggleReducedMotion: (Boolean) -> Unit = {},
     onToggleAllTimeScreenAnalysis: (Boolean) -> Unit = {},
-    onToggleElevenLabs: (Boolean) -> Unit = {}
+    onToggleElevenLabs: (Boolean) -> Unit = {},
+    onSelectGeminiModel: (String) -> Unit = {},
+    onSelectSafetyMode: (SafetyMode) -> Unit = {},
+    onToggleDarkNeonTheme: (Boolean) -> Unit = {}
 ) {
     val permissionRefreshKey = remember(permissionRevision) { permissionRevision }
     var activeSlot by remember { mutableStateOf(SecurePrefs.ApiSlot.GEMINI_PRIMARY) }
@@ -687,8 +696,71 @@ fun MainScreen(
                 )
             }
 
-            // 05: Gestures & Toolkit Guide
-            SectionTitle("05", "How to Control MOMO", "Fast, gesture-first floating assistant.")
+            // 05: Autonomy, Safety Modes, Gemini Brain, Memory & MCP
+            SectionTitle("05", "Autonomy & Safety Control", "Configure Gemini model, safety mode, memory, MCP & background tasks.")
+            CleanCard {
+                Text("Safety Operating Mode", color = InkText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SafetyMode.entries.forEach { mode ->
+                        val selected = settings.safetyMode == mode
+                        Button(
+                            onClick = { onSelectSafetyMode(mode) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) Crimson else CrimsonSoft,
+                                contentColor = if (selected) Color.White else Crimson
+                            )
+                        ) { Text(mode.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                    }
+                }
+                Text(settings.safetyMode.description, color = MutedText, fontSize = 11.sp)
+
+                Text("Gemini Intelligence Model", color = InkText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AiProviderRegistry.availableGeminiModels.forEach { modelId ->
+                        val selected = settings.geminiModel == modelId
+                        OutlinedButton(
+                            onClick = { onSelectGeminiModel(modelId) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (selected) Crimson else RoseBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected) CrimsonSoft else CanvasWhite,
+                                contentColor = if (selected) Crimson else MutedText
+                            )
+                        ) {
+                            Text(
+                                modelId.removePrefix("gemini-"),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                SettingSwitchRow(
+                    title = "Dark Neon Theme (Purple + Cyan)",
+                    subtitle = "Switch between Red+White and Dark Neon interface.",
+                    checked = settings.darkNeonTheme,
+                    onCheckedChange = onToggleDarkNeonTheme
+                )
+
+                val memCount = remember { MemoryStore.listMemories(context).size }
+                val mcpCount = remember { McpClientManager.listServers(context).size }
+                val taskCount = remember { TaskQueueManager.listTasks(context).size }
+                Text(
+                    "Native Tools: ${ToolRegistry.catalog.size} • Memories: $memCount • MCP Servers: $mcpCount • Queued Tasks: $taskCount",
+                    fontSize = 11.sp,
+                    color = ReadyGreen,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            // 06: Gestures & Toolkit Guide
+            SectionTitle("06", "How to Control MOMO", "Fast, gesture-first floating assistant.")
             CleanCard {
                 Text(
                     "• Single Tap Momo → Live Voice Call (tap again to end)\n" +

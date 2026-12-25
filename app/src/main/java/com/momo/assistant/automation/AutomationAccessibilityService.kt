@@ -498,6 +498,40 @@ class AutomationAccessibilityService : AccessibilityService() {
 
     fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
+    fun getHierarchyRoots(): List<AccessibilityNodeInfo> = externalRoots()
+
+    fun longPressVisibleText(label: String): Boolean {
+        val clean = label.trim()
+        if (clean.isEmpty()) return false
+        for (root in externalRoots()) {
+            val matches = findTextNodes(root, clean, exact = false)
+            for (node in matches) {
+                val target = findClickableAncestor(node) ?: node
+                if (target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true
+            }
+        }
+        return false
+    }
+
+    fun swipe(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 320L): Boolean {
+        val path = Path().apply {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(100L, 1200L)))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun tapCoordinates(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 80L))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
     fun runGlobalAction(actionName: String): Boolean {
         val id = when (actionName.trim().lowercase()) {
             "back" -> GLOBAL_ACTION_BACK

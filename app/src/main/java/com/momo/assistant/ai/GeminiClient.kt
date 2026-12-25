@@ -7,6 +7,7 @@ import com.momo.assistant.automation.ActionPlan
 import com.momo.assistant.automation.ActionStep
 import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.catalog.MomoCatalog
+import com.momo.assistant.data.AssistantSettings
 import com.momo.assistant.data.SecurePrefs
 import com.momo.assistant.notifications.MomoNotificationListenerService
 import kotlinx.coroutines.Dispatchers
@@ -98,10 +99,13 @@ object GeminiClient {
         screenJpeg: ByteArray? = null,
         conversationContext: String = "",
         plannerInstructions: String = "",
-        maxSteps: Int = MAX_STEPS
+        maxSteps: Int = MAX_STEPS,
+        modelOverride: String? = null
     ): ActionPlan = withContext(Dispatchers.IO) {
         val key = SecurePrefs.getApiKey(context)
             ?: throw IllegalStateException("Gemini API key nei. App-er Settings-e key save koro.")
+        val targetModel = modelOverride?.trim()?.takeIf { it.isNotBlank() }
+            ?: AssistantSettings.load(context).geminiModel.ifBlank { DEFAULT_MODEL }
 
         val capabilitySummary = DeviceControl.getCapabilities(context).summaryForPlanner()
         val catalogSummary = MomoCatalog.activePromptContext(context)
@@ -160,7 +164,7 @@ object GeminiClient {
 
         for (attempt in 0..2) {
             var retryDelayMs = 0L
-            val connection = (URL(ENDPOINT + DEFAULT_MODEL + ":generateContent").openConnection() as HttpURLConnection)
+            val connection = (URL(ENDPOINT + targetModel + ":generateContent").openConnection() as HttpURLConnection)
             try {
                 connection.requestMethod = "POST"
                 connection.connectTimeout = 20_000

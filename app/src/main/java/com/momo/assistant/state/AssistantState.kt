@@ -12,13 +12,15 @@ enum class AssistantState(val label: String, val contentDescription: String) {
     PRESSED("Active", "Momo is pressed"),
     LISTENING("Listening...", "Momo is listening for your voice"),
     THINKING("Thinking...", "Momo is thinking about your request"),
+    PLANNING("Planning...", "Momo is planning the next steps"),
+    EXECUTING("Executing...", "Momo is executing an action"),
     SPEAKING("Speaking...", "Momo is speaking a reply"),
     PAUSED("Paused", "Momo is paused"),
     ERROR("Attention", "Momo encountered an error"),
     DISABLED("Disabled", "Momo floating assistant is disabled");
 
     val isActiveVoiceOrAi: Boolean
-        get() = this == LISTENING || this == THINKING || this == SPEAKING
+        get() = this == LISTENING || this == THINKING || this == PLANNING || this == EXECUTING || this == SPEAKING
 }
 
 object AssistantStateMachine {
@@ -54,6 +56,27 @@ object AssistantStateMachine {
         ),
         AssistantState.THINKING to setOf(
             AssistantState.IDLE,
+            AssistantState.PLANNING,
+            AssistantState.EXECUTING,
+            AssistantState.SPEAKING,
+            AssistantState.ERROR,
+            AssistantState.PAUSED,
+            AssistantState.HIDDEN,
+            AssistantState.DISABLED
+        ),
+        AssistantState.PLANNING to setOf(
+            AssistantState.IDLE,
+            AssistantState.EXECUTING,
+            AssistantState.SPEAKING,
+            AssistantState.ERROR,
+            AssistantState.PAUSED,
+            AssistantState.HIDDEN,
+            AssistantState.DISABLED
+        ),
+        AssistantState.EXECUTING to setOf(
+            AssistantState.IDLE,
+            AssistantState.THINKING,
+            AssistantState.PLANNING,
             AssistantState.SPEAKING,
             AssistantState.ERROR,
             AssistantState.PAUSED,

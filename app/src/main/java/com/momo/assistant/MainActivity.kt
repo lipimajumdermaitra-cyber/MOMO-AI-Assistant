@@ -26,6 +26,7 @@ import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.catalog.MomoCatalog
 import com.momo.assistant.contacts.ContactDirectory
 import com.momo.assistant.data.AssistantSettings
+import com.momo.assistant.data.SafetyMode
 import com.momo.assistant.data.SecurePrefs
 import com.momo.assistant.notifications.MomoNotificationListenerService
 import com.momo.assistant.overlay.AssistantOverlayService
@@ -190,7 +191,10 @@ class MainActivity : ComponentActivity() {
                         onToggleSfx = ::updateSfxEnabled,
                         onToggleReducedMotion = ::updateReducedMotion,
                         onToggleAllTimeScreenAnalysis = ::updateAllTimeScreenAnalysis,
-                        onToggleElevenLabs = ::updateElevenLabsEnabled
+                        onToggleElevenLabs = ::updateElevenLabsEnabled,
+                        onSelectGeminiModel = ::updateGeminiModel,
+                        onSelectSafetyMode = ::updateSafetyMode,
+                        onToggleDarkNeonTheme = ::updateDarkNeonTheme
                     )
                 }
             }
@@ -271,6 +275,23 @@ class MainActivity : ComponentActivity() {
         AssistantSettings.saveElevenLabsEnabled(this, enabled)
         settingsSnapshot = settingsSnapshot.copy(elevenLabsEnabled = enabled)
         notifyRunningServiceReload()
+    }
+
+    private fun updateGeminiModel(model: String) {
+        AssistantSettings.saveGeminiModel(this, model)
+        settingsSnapshot = settingsSnapshot.copy(geminiModel = model)
+        notifyRunningServiceReload()
+    }
+
+    private fun updateSafetyMode(mode: SafetyMode) {
+        AssistantSettings.saveSafetyMode(this, mode)
+        settingsSnapshot = settingsSnapshot.copy(safetyMode = mode)
+        notifyRunningServiceReload()
+    }
+
+    private fun updateDarkNeonTheme(enabled: Boolean) {
+        AssistantSettings.saveDarkNeonTheme(this, enabled)
+        settingsSnapshot = settingsSnapshot.copy(darkNeonTheme = enabled)
     }
 
     private fun updateSfxEnabled(enabled: Boolean) {
