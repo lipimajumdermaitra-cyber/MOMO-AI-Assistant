@@ -43,6 +43,7 @@ import com.momo.assistant.state.MessageRole
 import com.momo.assistant.state.MessageStatus
 import com.momo.assistant.state.VoiceLanguage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
