@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Logout
@@ -173,7 +174,7 @@ fun MainScreen(
                         )
                         Column {
                             Text("MOMO AI", fontWeight = FontWeight.Black, fontSize = 18.sp, color = InkText)
-                            Text("v1.7.0 • ${maxOf(automationCount, 10000)}+ Automations", fontSize = 11.sp, color = Crimson)
+                            Text("v1.7.1 • ${maxOf(automationCount, 10000)}+ Automations", fontSize = 11.sp, color = Crimson)
                         }
                     }
                     HorizontalDivider(color = RoseBorder)
@@ -183,6 +184,7 @@ fun MainScreen(
                         val icon = when (tab) {
                             MomoNavTab.HOME -> Icons.Rounded.Home
                             MomoNavTab.CHAT -> Icons.AutoMirrored.Rounded.Chat
+                            MomoNavTab.TERMINAL -> Icons.Rounded.Terminal
                             MomoNavTab.AUTONOMY -> Icons.Rounded.Bolt
                             MomoNavTab.SKILL -> Icons.Rounded.AutoAwesome
                             MomoNavTab.PLUGINS -> Icons.Rounded.Extension
@@ -308,6 +310,7 @@ fun MainScreen(
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 when (currentTab) {
                     MomoNavTab.CHAT -> ChatHubScreen(onStartOverlay = onStartAssistant)
+                    MomoNavTab.TERMINAL -> MomoTerminalScreen()
                     MomoNavTab.AUTONOMY -> AutonomyHubScreen(onRunRoutine = { onStartAssistant() })
                     MomoNavTab.SKILL -> SkillsScreen(onSyncedChange = { skills -> onSyncCatalogToCloud(skills, emptyList()) })
                     MomoNavTab.PLUGINS -> PluginsScreen(onSyncedChange = { plugins -> onSyncCatalogToCloud(emptyList(), plugins) })

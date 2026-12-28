@@ -87,6 +87,7 @@ import com.momo.assistant.notifications.NotificationRuleEngine
 import com.momo.assistant.overlay.OverlayUiState
 import com.momo.assistant.tasks.RoutinesManager
 import com.momo.assistant.tasks.TaskQueueManager
+import com.momo.assistant.terminal.MomoTerminalEngine
 import com.momo.assistant.update.AppUpdateManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -103,6 +104,7 @@ private val ReadyBg = Color(0xFFDCFCE7)
 enum class MomoNavTab(val label: String) {
     HOME("HOME"),
     CHAT("CHAT"),
+    TERMINAL("TERMINAL"),
     AUTONOMY("AUTONOMY"),
     SKILL("SKILL"),
     PLUGINS("PLUGINS"),
@@ -1359,6 +1361,177 @@ fun AutonomyHubScreen(onRunRoutine: (String) -> Unit = {}) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun MomoTerminalScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val root = remember { MomoTerminalEngine.workspaceRoot(context) }
+    var currentDir by remember { mutableStateOf(root) }
+    var aiMode by remember { mutableStateOf(true) }
+    var input by remember { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }
+    val entries = remember {
+        mutableStateListOf(
+            MomoTerminalEngine.TerminalEntry(
+                MomoTerminalEngine.EntryKind.SYSTEM,
+                "MOMO Code Terminal ready (${MomoTerminalEngine.formatRelativeCwd(root, root)}). Switch between AI Agent & Shell."
+            )
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0E17))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = MomoTerminalEngine.formatRelativeCwd(root, currentDir),
+                color = Color(0xFF64F3E5),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = aiMode,
+                    onClick = { aiMode = true },
+                    label = { Text("AI Agent", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF7C3AED),
+                        selectedLabelColor = Color.White,
+                        labelColor = Color(0xFFCBD5E1)
+                    )
+                )
+                FilterChip(
+                    selected = !aiMode,
+                    onClick = { aiMode = false },
+                    label = { Text("Shell", fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Crimson,
+                        selectedLabelColor = Color.White,
+                        labelColor = Color(0xFFCBD5E1)
+                    )
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF111625))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(entries) { entry ->
+                val color = when (entry.kind) {
+                    MomoTerminalEngine.EntryKind.PROMPT -> Color(0xFF64F3E5)
+                    MomoTerminalEngine.EntryKind.OUTPUT -> Color(0xFFE5E7EB)
+                    MomoTerminalEngine.EntryKind.ERROR -> Color(0xFFFCA5A5)
+                    MomoTerminalEngine.EntryKind.AI -> Color(0xFFC4B5FD)
+                    MomoTerminalEngine.EntryKind.SYSTEM -> Color(0xFF94A3B8)
+                }
+                Text(
+                    text = entry.text,
+                    color = color,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                )
+            }
+        }
+
+        if (running) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(),
+                color = Color(0xFF64F3E5),
+                trackColor = Color(0xFF1E293B)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                placeholder = {
+                    Text(
+                        if (aiMode) "Ask MOMO Code (e.g. create index.html snake game)..." else "Shell command (e.g. ls -la, pwd)...",
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color(0xFF64F3E5),
+                    unfocusedBorderColor = Color(0xFF334155)
+                )
+            )
+            IconButton(
+                onClick = {
+                    val cmd = input.trim()
+                    if (cmd.isBlank() || running) return@IconButton
+                    input = ""
+                    val prefix = if (aiMode) "ai> " else "$ "
+                    entries.add(MomoTerminalEngine.TerminalEntry(MomoTerminalEngine.EntryKind.PROMPT, prefix + cmd))
+                    running = true
+                    scope.launch {
+                        if (aiMode) {
+                            val recentLog = entries.takeLast(8).joinToString("\n") { it.text }
+                            runCatching {
+                                MomoTerminalEngine.askCodingAgent(context, currentDir, cmd, recentLog)
+                            }.onSuccess { (reply, _) ->
+                                entries.add(MomoTerminalEngine.TerminalEntry(MomoTerminalEngine.EntryKind.AI, reply))
+                            }.onFailure { err ->
+                                entries.add(
+                                    MomoTerminalEngine.TerminalEntry(
+                                        MomoTerminalEngine.EntryKind.ERROR,
+                                        "AI error: ${err.message}"
+                                    )
+                                )
+                            }
+                        } else {
+                            val res = MomoTerminalEngine.executeCommand(context, currentDir, cmd)
+                            currentDir = res.cwd
+                            val kind = if (res.exitCode == 0) MomoTerminalEngine.EntryKind.OUTPUT else MomoTerminalEngine.EntryKind.ERROR
+                            entries.add(
+                                MomoTerminalEngine.TerminalEntry(
+                                    kind,
+                                    res.output.ifBlank { "(exit ${res.exitCode})" }
+                                )
+                            )
+                        }
+                        running = false
+                    }
+                },
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(if (aiMode) Color(0xFF7C3AED) else Crimson)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Run", tint = Color.White)
             }
         }
     }
