@@ -29,9 +29,12 @@ object McpClientManager {
         return importConfigJson(raw)
     }
 
+    fun isValidEndpointUrl(endpointUrl: String): Boolean =
+        endpointUrl.trim().startsWith("https://", true) && endpointUrl.trim().length > 10
+
     fun addServer(context: Context, name: String, endpointUrl: String): Result<McpServerConfig> {
         val cleanUrl = endpointUrl.trim()
-        if (!cleanUrl.startsWith("https://", true)) {
+        if (!isValidEndpointUrl(cleanUrl)) {
             return Result.failure(IllegalArgumentException("Only HTTPS MCP endpoints are allowed."))
         }
         val config = McpServerConfig(

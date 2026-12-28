@@ -112,12 +112,15 @@ class AutonomyUpgradeTest {
     }
 
     @Test
-    fun mcpClientManagerImportsJsonSafelyUntrustedByDefault() {
-        val parsed = McpClientManager.importConfigJson(
-            """[{"id":"m1","name":"Local MCP","endpointUrl":"https://mcp.example.com","trusted":false}]"""
+    fun mcpClientManagerEnforcesHttpsAndUntrustedDefault() {
+        assertTrue(McpClientManager.isValidEndpointUrl("https://mcp.example.com/sse"))
+        assertFalse(McpClientManager.isValidEndpointUrl("http://insecure.example.com"))
+        val server = McpClientManager.McpServerConfig(
+            id = "m1",
+            name = "Local MCP",
+            endpointUrl = "https://mcp.example.com"
         )
-        assertEquals(1, parsed.size)
-        assertFalse(parsed.first().trusted)
-        assertEquals("https://mcp.example.com", parsed.first().endpointUrl)
+        assertFalse(server.trusted)
+        assertFalse(server.connected)
     }
 }
