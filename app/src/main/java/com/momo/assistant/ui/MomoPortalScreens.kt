@@ -80,7 +80,13 @@ import com.momo.assistant.auth.MomoAuthManager
 import com.momo.assistant.automation.ActionExecutor
 import com.momo.assistant.automation.DeviceControl
 import com.momo.assistant.catalog.MomoCatalog
+import com.momo.assistant.data.MomoDiagnosticsLog
+import com.momo.assistant.mcp.McpClientManager
+import com.momo.assistant.memory.MemoryStore
+import com.momo.assistant.notifications.NotificationRuleEngine
 import com.momo.assistant.overlay.OverlayUiState
+import com.momo.assistant.tasks.RoutinesManager
+import com.momo.assistant.tasks.TaskQueueManager
 import com.momo.assistant.update.AppUpdateManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -97,6 +103,7 @@ private val ReadyBg = Color(0xFFDCFCE7)
 enum class MomoNavTab(val label: String) {
     HOME("HOME"),
     CHAT("CHAT"),
+    AUTONOMY("AUTONOMY"),
     SKILL("SKILL"),
     PLUGINS("PLUGINS"),
     UPDATES("UPDATES"),
@@ -884,7 +891,7 @@ fun HelpSupportScreen(
                         }
                         val reporter = userSession?.email?.ifBlank { "Unknown" } ?: "Unknown"
                         val reporterName = userSession?.displayName?.ifBlank { "MOMO User" } ?: "MOMO User"
-                        val subject = "MOMO AI v1.6.0 Bug Report from $reporter"
+                        val subject = "MOMO AI v1.7.0 Bug Report from $reporter"
                         val body = buildString {
                             appendLine("Reporter: $reporterName ($reporter)")
                             appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})")
@@ -892,6 +899,9 @@ fun HelpSupportScreen(
                             appendLine()
                             appendLine("Bug Description:")
                             appendLine(cleanBug)
+                            appendLine()
+                            appendLine("Recent Trace (Secrets Redacted):")
+                            appendLine(MomoDiagnosticsLog.exportSummary(8))
                         }
                         val mailUri = android.net.Uri.parse(
                             "mailto:iamblazzy0@gmail.com?subject=${android.net.Uri.encode(subject)}&body=${android.net.Uri.encode(body)}"
@@ -1050,6 +1060,302 @@ fun UpdatesScreen() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Download & Install v${info.latestVersion}", color = Crimson, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class AutonomySubTab(val label: String) {
+    ROUTINES("Routines"),
+    MEMORY("Memory"),
+    RULES("Notif Rules"),
+    MCP("MCP"),
+    TRACE("Tasks & Trace")
+}
+
+@Composable
+fun AutonomyHubScreen(onRunRoutine: (String) -> Unit = {}) {
+    val context = LocalContext.current
+    var subTab by remember { mutableStateOf(AutonomySubTab.ROUTINES) }
+    var refreshTick by remember { mutableStateOf(0) }
+
+    Column(modifier = Modifier.fillMaxSize().background(Color(0xFFFFFAFA))) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AutonomySubTab.entries.forEach { tab ->
+                FilterChip(
+                    selected = subTab == tab,
+                    onClick = { subTab = tab },
+                    label = { Text(tab.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Crimson,
+                        selectedLabelColor = Color.White
+                    )
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            @Suppress("UNUSED_VARIABLE") val tick = refreshTick
+            when (subTab) {
+                AutonomySubTab.ROUTINES -> {
+                    val routines = remember(refreshTick) { RoutinesManager.listRoutines(context) }
+                    var newTitle by remember { mutableStateOf("") }
+                    var newCmd by remember { mutableStateOf("") }
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, RoseBorder)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Create Parameterized Routine", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkText)
+                            OutlinedTextField(
+                                value = newTitle,
+                                onValueChange = { newTitle = it },
+                                label = { Text("Routine Title") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = newCmd,
+                                onValueChange = { newCmd = it },
+                                label = { Text("Command Template (use {var})") },
+                                placeholder = { Text("open instagram search {handle} follow") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    RoutinesManager.saveRoutine(context, newTitle, newCmd).onSuccess {
+                                        newTitle = ""; newCmd = ""; refreshTick++
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Crimson)
+                            ) { Text("Save Routine", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    routines.forEach { rt ->
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, RoseBorder)
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(rt.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkText)
+                                Text(rt.commandTemplate, fontSize = 12.sp, color = MutedText)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = {
+                                            RoutinesManager.incrementRunCount(context, rt.id)
+                                            onRunRoutine(rt.commandTemplate)
+                                            refreshTick++
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Crimson)
+                                    ) { Text("Run (${rt.runCount})", fontSize = 12.sp) }
+                                    OutlinedButton(
+                                        onClick = { RoutinesManager.deleteRoutine(context, rt.id); refreshTick++ }
+                                    ) { Text("Delete", fontSize = 12.sp, color = Crimson) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AutonomySubTab.MEMORY -> {
+                    val memories = remember(refreshTick) { MemoryStore.listMemories(context) }
+                    var memTitle by remember { mutableStateOf("") }
+                    var memBody by remember { mutableStateOf("") }
+                    var memStatus by remember { mutableStateOf("") }
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, RoseBorder)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Add Long-Term Memory", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkText)
+                            OutlinedTextField(value = memTitle, onValueChange = { memTitle = it; memStatus = "" }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = memBody, onValueChange = { memBody = it; memStatus = "" }, label = { Text("Detail (passwords/OTPs blocked)") }, modifier = Modifier.fillMaxWidth())
+                            if (memStatus.isNotBlank()) Text(memStatus, fontSize = 11.sp, color = Crimson)
+                            Button(
+                                onClick = {
+                                    MemoryStore.storeMemory(context, memTitle, memBody).fold(
+                                        onSuccess = { memTitle = ""; memBody = ""; memStatus = "Saved!"; refreshTick++ },
+                                        onFailure = { memStatus = it.message ?: "Blocked." }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Crimson)
+                            ) { Text("Store Memory", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    memories.forEach { m ->
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, RoseBorder)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(m.title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = InkText)
+                                    Text(m.content, fontSize = 12.sp, color = MutedText)
+                                }
+                                OutlinedButton(onClick = { MemoryStore.deleteMemory(context, m.id); refreshTick++ }) {
+                                    Text("Del", fontSize = 11.sp, color = Crimson)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AutonomySubTab.RULES -> {
+                    val rules = remember(refreshTick) { NotificationRuleEngine.listRules(context) }
+                    var ruleName by remember { mutableStateOf("") }
+                    var appKey by remember { mutableStateOf("whatsapp") }
+                    var textKey by remember { mutableStateOf("") }
+                    var replyTpl by remember { mutableStateOf("") }
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, RoseBorder)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Notification Auto-Reply Rule", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkText)
+                            OutlinedTextField(value = ruleName, onValueChange = { ruleName = it }, label = { Text("Rule Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = appKey, onValueChange = { appKey = it }, label = { Text("App (e.g. whatsapp, gmail)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = textKey, onValueChange = { textKey = it }, label = { Text("Trigger Keyword") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = replyTpl, onValueChange = { replyTpl = it }, label = { Text("Reply Text") }, modifier = Modifier.fillMaxWidth())
+                            Button(
+                                onClick = {
+                                    NotificationRuleEngine.addRule(context, ruleName, appKey, textKey, replyTpl).onSuccess {
+                                        ruleName = ""; textKey = ""; replyTpl = ""; refreshTick++
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Crimson)
+                            ) { Text("Add Rule", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    rules.forEach { r ->
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, RoseBorder)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${r.name} (${r.appKeyword})", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = InkText)
+                                    Text("If '${r.textKeyword}' -> '${r.replyTemplate}'", fontSize = 11.5.sp, color = MutedText)
+                                }
+                                Switch(
+                                    checked = r.enabled,
+                                    onCheckedChange = { NotificationRuleEngine.toggleRule(context, r.id, it); refreshTick++ },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Crimson)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AutonomySubTab.MCP -> {
+                    val servers = remember(refreshTick) { McpClientManager.listServers(context) }
+                    var mcpName by remember { mutableStateOf("") }
+                    var mcpUrl by remember { mutableStateOf("") }
+                    var mcpErr by remember { mutableStateOf("") }
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, RoseBorder)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("MCP Server Registry (HTTPS Only)", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkText)
+                            OutlinedTextField(value = mcpName, onValueChange = { mcpName = it; mcpErr = "" }, label = { Text("Server Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = mcpUrl, onValueChange = { mcpUrl = it; mcpErr = "" }, label = { Text("HTTPS Endpoint URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            if (mcpErr.isNotBlank()) Text(mcpErr, fontSize = 11.sp, color = Crimson)
+                            Button(
+                                onClick = {
+                                    McpClientManager.addServer(context, mcpName, mcpUrl).fold(
+                                        onSuccess = { mcpName = ""; mcpUrl = ""; refreshTick++ },
+                                        onFailure = { mcpErr = it.message ?: "Invalid URL" }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Crimson)
+                            ) { Text("Register MCP Server", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    servers.forEach { s ->
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, RoseBorder)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(s.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = InkText)
+                                    Text("${s.endpointUrl} • ${if (s.trusted) "Trusted" else "Untrusted"}", fontSize = 11.sp, color = MutedText)
+                                }
+                                Switch(
+                                    checked = s.trusted,
+                                    onCheckedChange = { McpClientManager.setTrusted(context, s.id, it); refreshTick++ },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Crimson)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AutonomySubTab.TRACE -> {
+                    val traces = remember(refreshTick) { MomoDiagnosticsLog.recent(20) }
+                    val tasks = remember(refreshTick) { TaskQueueManager.listTasks(context) }
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, RoseBorder)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Local Execution Trace (${traces.size})", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkText)
+                                OutlinedButton(onClick = { MomoDiagnosticsLog.clear(); refreshTick++ }) {
+                                    Text("Clear", fontSize = 11.sp, color = Crimson)
+                                }
+                            }
+                            Text(
+                                traces.joinToString("\n").ifBlank { "No trace events recorded yet." },
+                                fontSize = 11.sp,
+                                color = MutedText,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, RoseBorder)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Background Task Queue (${tasks.size})", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = InkText)
+                            if (tasks.isEmpty()) {
+                                Text("No scheduled tasks.", fontSize = 12.sp, color = MutedText)
+                            } else {
+                                tasks.forEach { t ->
+                                    Text("• [${t.status}] ${t.title} — ${t.checkpointNote}", fontSize = 11.5.sp, color = InkText)
+                                }
+                            }
                         }
                     }
                 }

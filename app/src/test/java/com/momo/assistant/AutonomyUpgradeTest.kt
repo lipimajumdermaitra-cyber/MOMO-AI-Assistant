@@ -2,10 +2,13 @@ package com.momo.assistant
 
 import com.momo.assistant.ai.AiProviderRegistry
 import com.momo.assistant.ai.GeminiProvider
+import com.momo.assistant.ai.GroqFallbackProvider
 import com.momo.assistant.automation.engine.UIHierarchyParser
 import com.momo.assistant.automation.engine.UiElement
 import com.momo.assistant.catalog.SkillMarkdownCodec
+import com.momo.assistant.data.MomoDiagnosticsLog
 import com.momo.assistant.data.SafetyMode
+import com.momo.assistant.mcp.McpClientManager
 import com.momo.assistant.memory.MemoryStore
 import com.momo.assistant.state.AssistantState
 import com.momo.assistant.state.AssistantStateMachine
@@ -95,5 +98,26 @@ class AutonomyUpgradeTest {
         assertTrue(MemoryStore.containsSensitiveSecret("password=hunter2"))
         assertTrue(MemoryStore.containsSensitiveSecret("sk_1234567890abcdef"))
         assertFalse(MemoryStore.containsSensitiveSecret("User prefers dark neon theme and Bengali voice."))
+    }
+
+    @Test
+    fun diagnosticsLogRedactsSecretsAndKeepsBoundedTrace() {
+        MomoDiagnosticsLog.clear()
+        MomoDiagnosticsLog.record("AI", "Used key sk_secret1234567890 and gsk_abcdefghijklmnop")
+        val summary = MomoDiagnosticsLog.exportSummary(5)
+        assertFalse(summary.contains("sk_secret1234567890"))
+        assertFalse(summary.contains("gsk_abcdefghijklmnop"))
+        assertTrue(summary.contains("[REDACTED]"))
+        assertEquals("groq", GroqFallbackProvider().providerId)
+    }
+
+    @Test
+    fun mcpClientManagerImportsJsonSafelyUntrustedByDefault() {
+        val parsed = McpClientManager.importConfigJson(
+            """[{"id":"m1","name":"Local MCP","endpointUrl":"https://mcp.example.com","trusted":false}]"""
+        )
+        assertEquals(1, parsed.size)
+        assertFalse(parsed.first().trusted)
+        assertEquals("https://mcp.example.com", parsed.first().endpointUrl)
     }
 }

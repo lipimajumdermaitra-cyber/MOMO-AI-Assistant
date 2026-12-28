@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.momo.assistant.MainActivity
 import com.momo.assistant.R
+import com.momo.assistant.ai.AiProviderRegistry
+import com.momo.assistant.ai.AiRequest
 import com.momo.assistant.ai.GeminiClient
 import com.momo.assistant.audio.ElevenLabsVoicePlayer
 import com.momo.assistant.audio.MomoSfxPlayer
@@ -38,6 +40,9 @@ import com.momo.assistant.automation.ActionPlan
 import com.momo.assistant.automation.AutomationAccessibilityService
 import com.momo.assistant.contacts.ContactDirectory
 import com.momo.assistant.data.AssistantSettings
+import com.momo.assistant.data.MomoDiagnosticsLog
+import com.momo.assistant.data.SafetyMode
+import com.momo.assistant.memory.MemoryStore
 import com.momo.assistant.state.AssistantState
 import com.momo.assistant.state.AssistantStateMachine
 import com.momo.assistant.state.MessageRole
@@ -1002,22 +1007,34 @@ class AssistantOverlayService : Service() {
                 val contactContext = ContactDirectory.contextForRequest(applicationContext, text)
                 OverlayUiState.contactsCount = ContactDirectory.cachedCount()
                 val contextHistory = (recentConversation.takeLast(12) + listOf(contactContext).filter { it.isNotBlank() }).joinToString("\n")
-                val plan = GeminiClient.createPlan(
+                val aiResp = AiProviderRegistry.planWithFallback(
                     applicationContext,
-                    text,
-                    screenText,
-                    conversationContext = contextHistory
+                    AiRequest(
+                        userText = text,
+                        visibleScreenText = screenText,
+                        conversationContext = contextHistory
+                    )
                 )
+                val plan = aiResp.plan
                 rememberTurn("User: $text")
                 rememberTurn("Momo: ${plan.reply}")
                 OverlayUiState.emotion = plan.emotion
 
+                val hasSensitive = plan.steps.any { it.isSensitiveByContent() }
                 if (plan.steps.isEmpty()) {
                     OverlayUiState.message = plan.reply
                     OverlayUiState.updateMessage(pendingReplyId, plan.reply, MessageStatus.COMPLETED)
                     sfxPlayer?.play(MomoSfxPlayer.Cue.RESPONSE)
                     speak(plan.reply)
-                } else if (plan.needsHumanApproval(text)) {
+                } else if (settings.safetyMode == SafetyMode.OBSERVE) {
+                    val obsMsg = "${plan.reply}\n\n[Observe Mode] Screen read only — device actions blocked."
+                    OverlayUiState.message = obsMsg
+                    OverlayUiState.updateMessage(pendingReplyId, obsMsg, MessageStatus.COMPLETED)
+                    setAssistantState(AssistantState.IDLE)
+                    speak(plan.reply)
+                } else if ((settings.safetyMode == SafetyMode.ASSISTED && plan.needsHumanApproval(text)) ||
+                    (settings.safetyMode == SafetyMode.AUTONOMOUS && hasSensitive)
+                ) {
                     OverlayUiState.pendingPlan = plan
                     OverlayUiState.panelExpanded = true
                     setOverlayFocusable(true)
@@ -1036,6 +1053,7 @@ class AssistantOverlayService : Service() {
                 setAssistantState(AssistantState.IDLE)
             } catch (error: Exception) {
                 val msg = error.message ?: "Something went wrong. API key/network check koro."
+                MomoDiagnosticsLog.record("ERROR", msg)
                 OverlayUiState.emotion = "crying"
                 OverlayUiState.message = msg
                 OverlayUiState.updateMessage(pendingReplyId, msg, MessageStatus.FAILED)
@@ -1166,6 +1184,8 @@ class AssistantOverlayService : Service() {
 
         OverlayUiState.message = result
         OverlayUiState.addMessage(MessageRole.ASSISTANT, result)
+        MomoDiagnosticsLog.record("EXEC", result)
+        MemoryStore.recordTaskHistory(applicationContext, "${originalRequest.take(60)} -> ${result.take(120)}")
         OverlayUiState.emotion = when {
             result.contains("completed", true) || result.contains("sent", true) || result.contains("dancing", true) -> "cheering"
             result.contains("safe stop", true) -> "angry"

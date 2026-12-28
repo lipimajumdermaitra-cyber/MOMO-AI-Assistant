@@ -32,6 +32,7 @@ object ActionExecutor {
         "read_notifications", "reply_notification",
         "global_action", "pet_action",
         "tap_text", "tap_text_any", "tap_first", "tap_search_result", "tap_text_if_missing",
+        "long_press", "swipe",
         "type_text", "type_and_submit", "scroll", "back",
         "wait", "wait_for_text", "wait_for_any_text", "wait_for_app", "read_screen"
     )
@@ -692,6 +693,30 @@ object ActionExecutor {
                     ?: return@withContext StepResult(false, "Accessibility permission active nei.")
                 if (service.scroll(step.direction)) StepResult(true)
                 else StepResult(false, "Scrollable area/action pai ni.")
+            }
+            "long_press" -> {
+                val service = AutomationAccessibilityService.instance
+                    ?: return StepResult(false, "Accessibility permission active nei.")
+                val ok = retryFindAndExecute(service, step.target, onProgress) {
+                    withContext(Dispatchers.Main) { service.longPressVisibleText(step.target) }
+                }
+                if (ok) StepResult(true, "Long-pressed '${step.target}'")
+                else StepResult(false, "Long-press target '${step.target}' paoa jayni.")
+            }
+            "swipe" -> withContext(Dispatchers.Main) {
+                val service = AutomationAccessibilityService.instance
+                    ?: return@withContext StepResult(false, "Accessibility permission active nei.")
+                val dm = context.resources.displayMetrics
+                val w = dm.widthPixels.toFloat()
+                val h = dm.heightPixels.toFloat()
+                val ok = when (step.direction.lowercase()) {
+                    "up", "forward" -> service.swipe(w * 0.5f, h * 0.72f, w * 0.5f, h * 0.25f)
+                    "down", "backward" -> service.swipe(w * 0.5f, h * 0.28f, w * 0.5f, h * 0.76f)
+                    "left" -> service.swipe(w * 0.82f, h * 0.5f, w * 0.18f, h * 0.5f)
+                    "right" -> service.swipe(w * 0.18f, h * 0.5f, w * 0.82f, h * 0.5f)
+                    else -> service.swipe(w * 0.5f, h * 0.72f, w * 0.5f, h * 0.25f)
+                }
+                if (ok) StepResult(true, "Swiped ${step.direction}") else StepResult(false, "Swipe gesture failed.")
             }
             "back" -> withContext(Dispatchers.Main) {
                 val service = AutomationAccessibilityService.instance

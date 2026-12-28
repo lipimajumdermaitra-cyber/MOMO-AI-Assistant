@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +53,20 @@ private val MomoLightColors = lightColorScheme(
     surfaceVariant = Color(0xFFFFF5F6),
     onSurfaceVariant = Color(0xFF52525B),
     outline = Color(0xFFE5C4C8)
+)
+
+private val MomoDarkNeonColors = darkColorScheme(
+    primary = Color(0xFFA855F7),
+    onPrimary = Color.White,
+    secondary = Color(0xFF22D3EE),
+    onSecondary = Color(0xFF06121A),
+    background = Color(0xFF090B14),
+    onBackground = Color(0xFFF3F4F6),
+    surface = Color(0xFF121629),
+    onSurface = Color(0xFFF3F4F6),
+    surfaceVariant = Color(0xFF1B1F38),
+    onSurfaceVariant = Color(0xFFA5B4FC),
+    outline = Color(0xFF312E81)
 )
 
 class MainActivity : ComponentActivity() {
@@ -104,7 +119,8 @@ class MainActivity : ComponentActivity() {
         userSession = MomoAuthManager.currentSession(this)
         refreshCapabilities()
         setContent {
-            MaterialTheme(colorScheme = MomoLightColors) {
+            val activeScheme = if (settingsSnapshot.darkNeonTheme) MomoDarkNeonColors else MomoLightColors
+            MaterialTheme(colorScheme = activeScheme) {
                 val activeSession = userSession
                 if (activeSession == null) {
                     GoogleSignInGateScreen(
